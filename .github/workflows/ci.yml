@@ -421,10 +421,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        - xcode: "15.4"
+        - xcode: "26.6"
           cxxstd: 20
           build_type: Release
-          runs_on: macos-14
+          runs_on: macos-26-intel
         - xcode: "16.4"
           cxxstd: 23
           build_type: ASAN
