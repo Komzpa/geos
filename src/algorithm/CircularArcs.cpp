@@ -15,10 +15,13 @@
 #include <geos/algorithm/Angle.h>
 #include <geos/algorithm/CircularArcs.h>
 #include <geos/algorithm/Orientation.h>
+#include <geos/algorithm/RayCrossingCounter.h>
 #include <geos/geom/Envelope.h>
 #include <geos/geom/LineSegment.h>
 #include <geos/geom/Quadrant.h>
+#include <geos/geom/Triangle.h>
 #include <geos/math/DD.h>
+#include <geos/triangulate/quadedge/TrianglePredicate.h>
 
 using geos::geom::CoordinateSequence;
 using geos::geom::CoordinateXY;
@@ -240,6 +243,24 @@ CircularArcs::getCenter(const CoordinateXY& p0, const CoordinateXY& p1, const Co
     return getCenterImpl<double>(p0, p1, p2);
 }
 
+static CoordinateXY
+scalePoint(const CoordinateXY& p, int shift)
+{
+    return {std::scalbn(p.x, shift), std::scalbn(p.y, shift)};
+}
+
+// Allow headroom for the fourth-degree in-circle determinant and DD products.
+static int
+arcScale(const CoordinateXY& p0, const CoordinateXY& p1, const CoordinateXY& p2)
+{
+    const double magnitude = std::max({std::abs(p0.x), std::abs(p0.y), std::abs(p1.x),
+                                       std::abs(p1.y), std::abs(p2.x), std::abs(p2.y)});
+    if (magnitude > 0 && (magnitude > 0x1p250 || magnitude < 0x1p-200)) {
+        return -std::ilogb(magnitude);
+    }
+    return 0;
+}
+
 void
 CircularArcs::expandEnvelope(geom::Envelope& e, const geom::CoordinateXY& p0, const geom::CoordinateXY& p1,
                              const geom::CoordinateXY& p2)
@@ -250,64 +271,68 @@ CircularArcs::expandEnvelope(geom::Envelope& e, const geom::CoordinateXY& p0, co
     e.expandToInclude(p1);
     e.expandToInclude(p2);
 
-    CoordinateXY center = getCenter(p0, p1, p2);
+    if (!p0.isValid() || !p1.isValid() || !p2.isValid()) {
+        return;
+    }
+    if (int shift = arcScale(p0, p1, p2)) {
+        Envelope scaled;
+        expandEnvelope(scaled, scalePoint(p0, shift), scalePoint(p1, shift), scalePoint(p2, shift));
+        e.expandToInclude(scalePoint({scaled.getMinX(), scaled.getMinY()}, -shift));
+        e.expandToInclude(scalePoint({scaled.getMaxX(), scaled.getMaxY()}, -shift));
+        return;
+    }
+
+    // The center calculation based on squared dot products loses precision
+    // for shallow arcs. Use the translated circumcenter for the envelope.
+    const CoordinateXY center = p0 == p2 ? getCenter(p0, p1, p2) : geom::Triangle::circumcentre(p0, p1, p2);
 
     // zero-length arc
-    if (center.equals2D(p0) || center.equals2D(p1)) {
+    if (center == p0 || center == p1 || center == p2) {
         return;
     }
 
     // collinear
-    if (!std::isfinite(center.x) || !std::isfinite(center.y)) {
+    if (!center.isValid()) {
         return;
     }
 
-    //* 1 | 0
-    //* --+--
-    //* 2 | 3
-    const auto pa0 = Quadrant::pseudoAngle(center, p0);
-    const auto pa1 = Quadrant::pseudoAngle(center, p1);
-    const auto pa2 = Quadrant::pseudoAngle(center, p2);
-
-    auto q0 = static_cast<int>(pa0);
-    auto q2 = static_cast<int>(pa2);
-    double R = center.distance(p1);
-
-    if (q0 == q2) {
-        // Start and end quadrants are the same. Either the arc crosses all
-        // the axes, or none of the axes.
-
-        const bool isBetween = pa1 > std::min(pa0, pa2) && pa1 < std::max(pa0, pa2);
-
-        if (!isBetween) {
-            e.expandToInclude({center.x, center.y + R});
-            e.expandToInclude({center.x - R, center.y});
-            e.expandToInclude({center.x, center.y - R});
-            e.expandToInclude({center.x + R, center.y});
-        }
-
-        return;
-    }
-
-    auto orientation = Orientation::index(p0, p1, p2);
-
+    // Pseudo-angles can round to the same value on opposite sides of an axis.
+    int q0 = Quadrant::quadrant(center, p0);
+    int q2 = Quadrant::quadrant(center, p2);
+    const int orientation = Orientation::index(p0, p1, p2);
     if (orientation == Orientation::CLOCKWISE) {
         std::swap(q0, q2);
     }
+    if (q0 == q2) {
+        // In the same quadrant the arc crosses either no axes or all four.
+        if (p0 != p2 && Orientation::index(center, p0, p2) == orientation) {
+            return;
+        }
+        q2 += 4;
+    }
+    else if (q2 < q0) {
+        q2 += 4;
+    }
 
-    for (auto q = q0 + 1; (q % 4) != ((q2+1) % 4); q++) {
+    const double dx = p1.x - center.x;
+    const double dy = p1.y - center.y;
+    const double R = std::hypot(dx, dy);
+
+    // At a shallow arc's extremum center +/- R can lose the entire bulge.
+    // Rationalize R - |offset| relative to the control point instead.
+    for (int q = q0 + 1; q <= q2; ++q) {
         switch (q % 4) {
         case Quadrant::NW:
-            e.expandToInclude({center.x, center.y + R});
+            e.expandToInclude({center.x, dy > 0 ? p1.y + dx * (dx / (R + dy)) : center.y + R});
             break;
         case Quadrant::SW:
-            e.expandToInclude({center.x - R, center.y});
+            e.expandToInclude({dx < 0 ? p1.x - dy * (dy / (R - dx)) : center.x - R, center.y});
             break;
         case Quadrant::SE:
-            e.expandToInclude({center.x, center.y - R});
+            e.expandToInclude({center.x, dy < 0 ? p1.y - dx * (dx / (R - dy)) : center.y - R});
             break;
         case Quadrant::NE:
-            e.expandToInclude({center.x + R, center.y});
+            e.expandToInclude({dx > 0 ? p1.x + dy * (dy / (R + dx)) : center.x + R, center.y});
             break;
         }
     }
@@ -443,6 +468,148 @@ CircularArcs::containsPointOnCircle(const CoordinateXY& center,
     const double theta = getAngle(q, center);
 
     return containsAngle(t0, t2, isCCW, theta);
+}
+
+geom::Location
+CircularArcs::locatePointInCircle(const CoordinateXY& p0,
+                                  const CoordinateXY& p1,
+                                  const CoordinateXY& q)
+{
+    if (!q.isValid() || !p0.isValid() || !p1.isValid()) {
+        return geom::Location::EXTERIOR;
+    }
+    if (q == p0 || q == p1) {
+        return geom::Location::BOUNDARY;
+    }
+
+    if (int shift = arcScale(p0, p1, q)) {
+        return locatePointInCircle(scalePoint(p0, shift), scalePoint(p1, shift), scalePoint(q, shift));
+    }
+
+    using math::DD;
+    const DD dx0 = DD(q.x) - DD(p0.x);
+    const DD dy0 = DD(q.y) - DD(p0.y);
+    const DD dx1 = DD(q.x) - DD(p1.x);
+    const DD dy1 = DD(q.y) - DD(p1.y);
+    const DD dot = dx0 * dx1 + dy0 * dy1;
+    if (dot.isZero()) {
+        return geom::Location::BOUNDARY;
+    }
+    return dot.isNegative() ? geom::Location::INTERIOR : geom::Location::EXTERIOR;
+}
+
+// The three defining points must be counter-clockwise.
+static geom::Location
+locateInCircumcircle(const CoordinateXY& p0, const CoordinateXY& p1,
+                     const CoordinateXY& p2, const CoordinateXY& q)
+{
+    const auto loc = triangulate::quadedge::TrianglePredicate::isInCircleRobust(p0, p1, p2, q);
+    if (loc != geom::Location::BOUNDARY) {
+        return loc;
+    }
+
+    // The filter also returns BOUNDARY when the sign is uncertain.
+    using math::DD;
+    const DD ax = DD(p0.x) - q.x;
+    const DD ay = DD(p0.y) - q.y;
+    const DD bx = DD(p1.x) - q.x;
+    const DD by = DD(p1.y) - q.y;
+    const DD cx = DD(p2.x) - q.x;
+    const DD cy = DD(p2.y) - q.y;
+    const DD det = (ax * ax + ay * ay) * DD::determinant(bx, by, cx, cy)
+                 + (bx * bx + by * by) * DD::determinant(cx, cy, ax, ay)
+                 + (cx * cx + cy * cy) * DD::determinant(ax, ay, bx, by);
+    if (det.isZero()) {
+        return geom::Location::BOUNDARY;
+    }
+    return det.isPositive() ? geom::Location::INTERIOR : geom::Location::EXTERIOR;
+}
+
+bool
+CircularArcs::isOnArc(const CoordinateXY& p0, const CoordinateXY& p1, const CoordinateXY& p2,
+                      const CoordinateXY& q, std::size_t* crossings)
+{
+    if (crossings) {
+        *crossings = 0;
+    }
+    if (!q.isValid() || !p0.isValid() || !p1.isValid() || !p2.isValid()) {
+        return false;
+    }
+    if (q == p0 || q == p1 || q == p2) {
+        return true;
+    }
+    if (int shift = arcScale(p0, p1, p2)) {
+        return isOnArc(scalePoint(p0, shift), scalePoint(p1, shift), scalePoint(p2, shift),
+                       scalePoint(q, shift), crossings);
+    }
+    if (p0 == p2) {
+        const auto loc = locatePointInCircle(p0, p1, q);
+        if (crossings && loc != geom::Location::BOUNDARY) {
+            const auto center = getCenter(p0, p1, p2);
+            if (loc == geom::Location::INTERIOR) {
+                *crossings = 1;
+            }
+            else if (q.x < center.x && std::abs(q.y - center.y) < std::hypot(p0.x - center.x, p0.y - center.y)) {
+                *crossings = 2;
+            }
+        }
+        return loc == geom::Location::BOUNDARY;
+    }
+
+    const int orientation = Orientation::index(p0, p1, p2);
+    if (orientation == Orientation::COLLINEAR) {
+        RayCrossingCounter counter(q);
+        counter.countSegment(p0, p1);
+        counter.countSegment(p1, p2);
+        if (crossings) {
+            *crossings = counter.getCount();
+        }
+        return counter.isOnSegment();
+    }
+
+    // Orient the arc counter-clockwise, so it lies to the right of its chord.
+    const auto& a = orientation == Orientation::COUNTERCLOCKWISE ? p0 : p2;
+    const auto& b = orientation == Orientation::COUNTERCLOCKWISE ? p2 : p0;
+    const int side = Orientation::index(a, b, q);
+    geom::Location loc = geom::Location::EXTERIOR;
+    if (side == Orientation::RIGHT) {
+        if (std::max(std::abs(q.x), std::abs(q.y)) > 0x1p250) {
+            Envelope env;
+            expandEnvelope(env, a, p1, b);
+            if (env.contains(q)) {
+                loc = locateInCircumcircle(a, p1, b, q);
+            }
+        }
+        else {
+            loc = locateInCircumcircle(a, p1, b, q);
+        }
+    }
+    if (!crossings || loc == geom::Location::BOUNDARY) {
+        return loc == geom::Location::BOUNDARY;
+    }
+
+    // Replacing the arc by its chord changes crossing parity exactly inside
+    // the circular segment. No constructed intersections are needed.
+    const bool straddles = (a.y > q.y) != (b.y > q.y);
+    bool crosses = straddles && (side >= 0) == (b.y > a.y);
+    if (side == Orientation::COLLINEAR && a.y == b.y) {
+        // At the chord height, count the arc above the ray, as for segments.
+        crosses = b.x < q.x && q.x < a.x;
+    }
+    if (crosses != (loc == geom::Location::INTERIOR)) {
+        *crossings = 1;
+    }
+    else if (!straddles) {
+        // With both endpoints on one side, the arc must pass the ray height
+        // at an extremum to cross twice. Exclude tangencies.
+        Envelope env;
+        expandEnvelope(env, a, p1, b);
+        const bool passes = a.y > q.y ? env.getMinY() < q.y : env.getMaxY() > q.y;
+        if (passes && q.x < geom::Triangle::circumcentre(a, p1, b).x) {
+            *crossings = 2;
+        }
+    }
+    return false;
 }
 
 double

@@ -204,4 +204,79 @@ void object::test<8>() {
     ensure_equals(arc.p0(), CoordinateXY(2, 0));
 }
 
+template<>
+template<>
+void object::test<9>()
+{
+    set_test_name("CircularArc::containsPoint on collinear and zero-length arcs");
+
+    CircularArc collinear = CircularArc::create(CoordinateXY{0, 0}, {1, 0}, {3, 0});
+    ensure(collinear.containsPoint({0, 0}));
+    ensure(collinear.containsPoint({0.5, 0}));
+    ensure(collinear.containsPoint({1, 0}));
+    ensure(collinear.containsPoint({2, 0}));
+    ensure(collinear.containsPoint({3, 0}));
+    ensure(!collinear.containsPoint({-1, 0}));
+    ensure(!collinear.containsPoint({4, 0}));
+    ensure(!collinear.containsPoint({2, 1}));
+
+    CircularArc collapsed = CircularArc::create(CoordinateXY{1, 1}, {1, 1}, {1, 1});
+    ensure(collapsed.containsPoint({1, 1}));
+    ensure(!collapsed.containsPoint({2, 2}));
+
+    CircularArc bigCollinear = CircularArc::create(CoordinateXY{0, 0}, {10000, 0}, {30001, 0});
+    ensure(bigCollinear.containsPoint({20000, 0}));
+    ensure(!bigCollinear.containsPoint({40000, 0}));
+
+    CircularArc shallowInt = CircularArc::create(CoordinateXY{0, 0}, {1000000000, 2}, {2000000000, 0});
+    ensure(!shallowInt.containsPoint({500000000, 1}));
+
+    CircularArc shallowFloat = CircularArc::create(CoordinateXY{0, 0}, {1000, 0.000001}, {2000, 0});
+    ensure(shallowFloat.isLinear());
+    ensure(!shallowFloat.containsPoint({500, 0.0000005}));
+    ensure(!shallowFloat.containsPoint({1000, -0.000001}));
+
+    // Asymmetric shallow arc whose radius cannot be resolved in double precision (isLinear() == true),
+    // while (2e9, 1) lies symmetrically on the exact same circle between p1 and p2.
+    CircularArc shallowAsym = CircularArc::create(CoordinateXY{0, 0}, {1000000000, 1}, {3000000000.0, 0});
+    ensure(shallowAsym.isLinear());
+    ensure(shallowAsym.containsPoint({2000000000.0, 1}));
+    ensure(!shallowAsym.containsPoint({1.5e9, 1.125}));
+    ensure(!shallowAsym.containsPoint({2000000000.0, -1}));
+    ensure(!shallowAsym.containsPoint({geos::DoubleNotANumber, 1}));
+
+    CircularArc semicircle = CircularArc::create(CoordinateXY{0, 0}, {1, 1}, {2, 0});
+    ensure(!semicircle.containsPoint({1, geos::DoubleInfinity}));
+
+    for (const auto& circle : {
+        CircularArc::create(CoordinateXY{-5, 0}, {5, 0}, {-5, 0}),
+        CircularArc::create(CoordinateXY{5, 0}, {-5, 0}, {5, 0})
+    }) {
+        ensure(circle.containsPoint({-5, 0}));
+        ensure(circle.containsPoint({5, 0}));
+        ensure(circle.containsPoint({0, 5}));
+        ensure(circle.containsPoint({3, 4}));
+        ensure(!circle.containsPoint({0, 0}));
+        ensure(!circle.containsPoint({4, 4}));
+    }
+}
+
+template<>
+template<>
+void object::test<10>()
+{
+    set_test_name("Circle predicates at scales where products underflow or overflow");
+
+    for (double r : {1e-200, 1e200}) {
+        const auto circle = CircularArc::create(CoordinateXY{-r, 0}, {r, 0}, {-r, 0});
+        ensure(!circle.containsPoint({0, 0}));
+        ensure(circle.containsPoint({0, r}));
+        ensure(!circle.containsPoint({0, 2 * r}));
+
+        const auto arc = CircularArc::create(CoordinateXY{-r, 0}, {0, r}, {r, 0});
+        ensure(!arc.containsPoint({0, r / 2}));
+    }
+    ensure(!CircularArc::create(CoordinateXY{0, 2}, {-2, 1}, {0, 0}).containsPoint({-1e200, 1}));
+}
+
 }

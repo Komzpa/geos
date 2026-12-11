@@ -8,6 +8,7 @@
 #include <geos/algorithm/PointLocator.h>
 #include <geos/algorithm/PointLocation.h>
 #include <geos/algorithm/RayCrossingCounter.h>
+#include <geos/geom/CircularArc.h>
 #include <geos/geom/PrecisionModel.h>
 #include <geos/geom/GeometryFactory.h>
 #include <geos/geom/Geometry.h> // required for use in unique_ptr
@@ -359,6 +360,90 @@ void object::test<15>()
     runPtLocator(Location::INTERIOR, {110, 5}, wkt);
     runPtLocator(Location::EXTERIOR, {120, 5}, wkt);
     runPtLocator(Location::EXTERIOR, {125, 5}, wkt);
+}
+
+template<>
+template<>
+void object::test<16>()
+{
+    set_test_name("full-circle CurvePolygon in all 4 diameter orientations");
+
+    for (const char* wkt : {
+        "CURVEPOLYGON (CIRCULARSTRING (-5 0, 5 0, -5 0))",
+        "CURVEPOLYGON (CIRCULARSTRING (5 0, -5 0, 5 0))",
+        "CURVEPOLYGON (CIRCULARSTRING (0 -5, 0 5, 0 -5))",
+        "CURVEPOLYGON (CIRCULARSTRING (0 5, 0 -5, 0 5))"
+    }) {
+        runPtLocator(Location::INTERIOR, {0, 0}, wkt);
+        runPtLocator(Location::INTERIOR, {3, 3}, wkt);
+        runPtLocator(Location::BOUNDARY, {-5, 0}, wkt);
+        runPtLocator(Location::BOUNDARY, {5, 0}, wkt);
+        runPtLocator(Location::BOUNDARY, {0, 5}, wkt);
+        runPtLocator(Location::BOUNDARY, {0, -5}, wkt);
+        runPtLocator(Location::BOUNDARY, {3, 4}, wkt);
+        runPtLocator(Location::EXTERIOR, {4, 4}, wkt);
+        runPtLocator(Location::EXTERIOR, {6, 0}, wkt);
+    }
+}
+
+template<>
+template<>
+void object::test<17>()
+{
+    set_test_name("Shallow arc and its chord");
+
+    const std::string wkt = "CURVEPOLYGON (COMPOUNDCURVE ("
+                            "CIRCULARSTRING (0 0, 1000000000 1, 3000000000 0), (3000000000 0, 0 0)))";
+    runPtLocator(Location::BOUNDARY, {2e9, 1}, wkt);
+    runPtLocator(Location::INTERIOR, {2e9, 0.5}, wkt);
+    runPtLocator(Location::EXTERIOR, {2.5e9, 1}, wkt);
+}
+
+template<>
+template<>
+void object::test<18>()
+{
+    set_test_name("Ray crosses both sides of a circle or semicircle");
+
+    const CoordinateXY origin{-6, 3};
+    for (const auto& arc : {
+        CircularArc::create(CoordinateXY{-5, 0}, {0, 5}, {5, 0}),
+        CircularArc::create(CoordinateXY{-5, 0}, {5, 0}, {-5, 0})
+    }) {
+        RayCrossingCounter counter(origin);
+        counter.countArc(arc);
+        ensure_equals(counter.getCount(), 2u);
+    }
+}
+
+template<>
+template<>
+void object::test<19>()
+{
+    set_test_name("Descending collinear arc includes its starting point");
+
+    const CoordinateXY start{2, 2};
+    RayCrossingCounter counter(start);
+    counter.countArc(CircularArc::create(start, {0, 0}, {0, 0}));
+    ensure(counter.isOnSegment());
+}
+
+template<>
+template<>
+void object::test<20>()
+{
+    set_test_name("Non-finite arc controls cannot define a boundary");
+
+    const CoordinateXY q{1.5, 0.5};
+    for (const auto& arc : {
+        CircularArc::create(CoordinateXY{0, 0}, {geos::DoubleNotANumber, 1}, {2, 0}),
+        CircularArc::create(CoordinateXY{0, 0}, {1, 1}, {geos::DoubleInfinity, 0})
+    }) {
+        ensure(!arc.containsPoint(q));
+        RayCrossingCounter counter(q);
+        counter.countArc(arc);
+        ensure_equals(counter.getLocation(), Location::EXTERIOR);
+    }
 }
 
 } // namespace tut

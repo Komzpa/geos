@@ -129,5 +129,65 @@ void object::test<6>
                        "GEOMETRYCOLLECTION (MULTIPOLYGON (((-1 -1, 1 -1, 1 1, -1 1, -1 -1))))");
 }
 
+template<>
+template<>
+void object::test<7>()
+{
+    set_test_name("CircularString and MultiCurve boundary/interior/exterior");
+
+    runPtLocator(Location::BOUNDARY, Coordinate(0, 0),
+                 "MULTICURVE (CIRCULARSTRING (0 0, 1 1, 2 0))");
+    runPtLocator(Location::INTERIOR, Coordinate(1, 1),
+                 "MULTICURVE (CIRCULARSTRING (0 0, 1 1, 2 0))");
+    runPtLocator(Location::EXTERIOR, Coordinate(5, 5),
+                 "MULTICURVE (CIRCULARSTRING (0 0, 1 1, 2 0))");
+    runPtLocator(Location::INTERIOR, Coordinate(0, 0),
+                 "MULTICURVE (CIRCULARSTRING (0 0, 1 1, 2 0, 1 -1, 0 0))");
+    runPtLocator(Location::INTERIOR, Coordinate(2, 0),
+                 "MULTICURVE (CIRCULARSTRING (0 0, 1 1, 2 0), CIRCULARSTRING (2 0, 3 -1, 4 0))");
+    runPtLocator(Location::INTERIOR, Coordinate(2, 0),
+                 "CIRCULARSTRING (0 0, 1 0, 3 0)");
+}
+
+template<>
+template<>
+void object::test<8>()
+{
+    set_test_name("CompoundCurve boundary/interior");
+
+    runPtLocator(Location::BOUNDARY, Coordinate(0, 0),
+                 "COMPOUNDCURVE (CIRCULARSTRING (0 0, 1 1, 2 0), (2 0, 3 0))");
+    runPtLocator(Location::BOUNDARY, Coordinate(3, 0),
+                 "COMPOUNDCURVE (CIRCULARSTRING (0 0, 1 1, 2 0), (2 0, 3 0))");
+    runPtLocator(Location::INTERIOR, Coordinate(2, 0),
+                 "COMPOUNDCURVE (CIRCULARSTRING (0 0, 1 1, 2 0), (2 0, 3 0))");
+    runPtLocator(Location::INTERIOR, Coordinate(0, 0),
+                 "COMPOUNDCURVE (CIRCULARSTRING (0 0, 1 1, 2 0), (2 0, 0 0))");
+}
+
+template<>
+template<>
+void object::test<9>()
+{
+    set_test_name("MultiSurface containing CurvePolygon");
+
+    runPtLocator(Location::INTERIOR, Coordinate(1, 0),
+                 "MULTISURFACE (CURVEPOLYGON (CIRCULARSTRING (0 0, 1 1, 2 0, 1 -1, 0 0)))");
+    runPtLocator(Location::BOUNDARY, Coordinate(0, 0),
+                 "MULTISURFACE (CURVEPOLYGON (CIRCULARSTRING (0 0, 1 1, 2 0, 1 -1, 0 0)))");
+    runPtLocator(Location::EXTERIOR, Coordinate(5, 5),
+                 "MULTISURFACE (CURVEPOLYGON (CIRCULARSTRING (0 0, 1 1, 2 0, 1 -1, 0 0)))");
+}
+
+template<>
+template<>
+void object::test<10>()
+{
+    set_test_name("CurvePolygon bulge beyond the control point");
+
+    runPtLocator(Location::INTERIOR, Coordinate(1.5e16, 1.1),
+                 "CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (0 0, 1e16 1, 3e16 0), (3e16 0, 0 0)))");
+}
+
 } // namespace tut
 
