@@ -22,10 +22,17 @@
 #include <geos/geom/LinearRing.h>
 #include <geos/geom/MultiPolygon.h>
 #include <geos/geom/Polygon.h>
+#include <geos/noding/NodedSegmentString.h>
 #include <geos/operation/overlayng/CoverageUnion.h>
 #include <geos/triangulate/polygon/ConstrainedDelaunayTriangulator.h>
+#include <geos/triangulate/polygon/PolygonNoder.h>
 #include <geos/triangulate/tri/Tri.h>
 #include <geos/util/IllegalArgumentException.h>
+#include <algorithm>
+#include <map>
+#include <set>
+#include <utility>
+#include <vector>
 
 #include "geos/util.h"
 
@@ -187,6 +194,15 @@ ConcaveHullOfPolygons::createEmptyHull()
 void
 ConcaveHullOfPolygons::buildHullTris()
 {
+    hasNodedEdges = false;
+    borderEdgeMap.clear();
+    triIndices.clear();
+    triNeighbors.clear();
+    polygonTriangles.clear();
+    active.clear();
+    visitEpoch.clear();
+    visitQueue.clear();
+    connectivityEpoch = 0;
     OuterShellsExtracter::extractShells(inputPolygons, polygonRings);
     std::unique_ptr<Polygon> frame = createFrame(inputPolygons->getEnvelopeInternal());
     ConstrainedDelaunayTriangulator::triangulatePolygon(frame.get(), triList);
@@ -198,8 +214,67 @@ ConcaveHullOfPolygons::buildHullTris()
     }
 
     removeFrameCornerTris(triList, framePts);
+
+    if (polygonRings.size() > 1) {
+        indexTriangles(frame->getExteriorRing());
+    }
     removeBorderTris();
     if (isHolesAllowed) removeHoleTris();
+}
+
+/* private */
+void
+ConcaveHullOfPolygons::indexTriangles(const LinearRing* frameShell)
+{
+    // CDT splits a shell edge wherever another shell touches its interior.
+    // Index those same segments, never chords between two shell vertices.
+    std::vector<std::shared_ptr<const geom::CoordinateSequence>> rings;
+    rings.reserve(polygonRings.size());
+    for (const LinearRing* ring : polygonRings) {
+        rings.push_back(ring->getSharedCoordinates());
+    }
+    triangulate::polygon::PolygonNoder noder(frameShell->getSharedCoordinates(), rings);
+    noder.node();
+    using EdgeKey = std::pair<geom::CoordinateXY, geom::CoordinateXY>;
+    std::map<EdgeKey, std::size_t> boundaryEdges;
+    for (std::size_t i = 0; i < rings.size(); ++i) {
+        if (noder.isHoleNoded(i)) {
+            rings[i] = noder.getNodedHole(i);
+            hasNodedEdges = true;
+        }
+        const auto& pts = *rings[i];
+        for (std::size_t j = 1; j < pts.size(); ++j) {
+            const auto& a = pts.getAt<geom::CoordinateXY>(j - 1);
+            const auto& b = pts.getAt<geom::CoordinateXY>(j);
+            boundaryEdges.emplace(std::minmax(a, b), i);
+        }
+    }
+
+    for (Tri* tri : hullTris) {
+        triIndices.emplace(tri, triIndices.size());
+    }
+    const std::size_t numTris = hullTris.size();
+    const std::size_t numNodes = numTris + polygonRings.size();
+    triNeighbors.resize(numTris);
+    polygonTriangles.resize(polygonRings.size());
+    active.assign(numNodes, true);
+    visitEpoch.assign(numNodes, 0);
+    for (const auto& entry : triIndices) {
+        Tri* tri = entry.first;
+        auto& neighbors = triNeighbors[entry.second];
+        neighbors.fill(numNodes);
+        for (TriIndex edge = 0; edge < 3; ++edge) {
+            if (Tri* adj = tri->getAdjacent(edge)) {
+                neighbors[static_cast<std::size_t>(edge)] = triIndices.at(adj);
+                continue;
+            }
+            auto it = boundaryEdges.find(std::minmax(tri->getEdgeStart(edge), tri->getEdgeEnd(edge)));
+            if (it != boundaryEdges.end()) {
+                neighbors[static_cast<std::size_t>(edge)] = numTris + it->second;
+                polygonTriangles[it->second].push_back(entry.second);
+            }
+        }
+    }
 }
 
 /* private static */
@@ -337,22 +412,28 @@ ConcaveHullOfPolygons::removeBorderTris()
 void
 ConcaveHullOfPolygons::removeHoleTris()
 {
+    std::set<Tri*> blocked;
     while (true) {
-        Tri* holeTri = findHoleSeedTri();
+        Tri* holeTri = findHoleSeedTri(blocked);
         if (holeTri == nullptr)
             return;
+        if (isConnecting(holeTri)) {
+            blocked.insert(holeTri);
+            continue;
+        }
         addBorderTris(holeTri);
         removeBorderTri(holeTri);
         removeBorderTris();
+        blocked.clear();
     }
 }
 
 /* private */
 Tri*
-ConcaveHullOfPolygons::findHoleSeedTri() const
+ConcaveHullOfPolygons::findHoleSeedTri(const std::set<Tri*>& blocked) const
 {
     for (Tri* tri : hullTris) {
-        if (isHoleSeedTri(tri))
+        if (blocked.find(tri) == blocked.end() && isHoleSeedTri(tri))
             return tri;
     }
     return nullptr;
@@ -385,11 +466,11 @@ ConcaveHullOfPolygons::isBorderTri(const Tri* tri) const
 
 /* private */
 bool
-ConcaveHullOfPolygons::isRemovable(const Tri* tri) const
+ConcaveHullOfPolygons::isRemovable(Tri* tri)
 {
     //-- remove non-bridging tris if keeping hull boundary tight
     if (isTight && isTouchingSinglePolygon(tri))
-        return true;
+        return !isConnecting(tri);
 
     //-- check if outside edge is longer than threshold
     auto search = borderEdgeMap.find(const_cast<Tri*>(tri));
@@ -397,9 +478,67 @@ ConcaveHullOfPolygons::isRemovable(const Tri* tri) const
         TriIndex borderEdgeIndex = search->second;
         double edgeLen = tri->getLength(borderEdgeIndex);
         if (edgeLen > maxEdgeLength)
-            return true;
+            return !isConnecting(tri);
     }
     return false;
+}
+
+/* private */
+bool
+ConcaveHullOfPolygons::isConnecting(Tri* tri)
+{
+    if (polygonRings.size() <= 1) {
+        return false;
+    }
+
+    // Removal must leave all active neighbors connected, including fill
+    // triangles which would otherwise become islands during hole erosion.
+    const std::size_t candidate = triIndices.at(tri);
+    const auto& neighbors = triNeighbors[candidate];
+    std::size_t first = active.size();
+    std::size_t degree = 0;
+    for (auto node : neighbors) {
+        if (node < active.size() && active[node]) {
+            first = node;
+            ++degree;
+        }
+    }
+    if (degree < 2) {
+        return false;
+    }
+
+    if (++connectivityEpoch == 0) {
+        std::fill(visitEpoch.begin(), visitEpoch.end(), 0);
+        connectivityEpoch = 1;
+    }
+    visitQueue.clear();
+    visitEpoch[candidate] = connectivityEpoch;
+    auto visit = [&](std::size_t node) {
+        if (node < active.size() && active[node] && visitEpoch[node] != connectivityEpoch) {
+            visitEpoch[node] = connectivityEpoch;
+            visitQueue.push_back(node);
+        }
+    };
+    visit(first);
+    for (std::size_t i = 0; i < visitQueue.size(); ++i) {
+        const std::size_t current = visitQueue[i];
+        if (current < triNeighbors.size()) {
+            for (auto next : triNeighbors[current]) {
+                visit(next);
+            }
+        }
+        else {
+            for (auto next : polygonTriangles[current - triNeighbors.size()]) {
+                visit(next);
+            }
+        }
+        if (std::all_of(neighbors.begin(), neighbors.end(), [&](std::size_t node) {
+            return node >= active.size() || !active[node] || visitEpoch[node] == connectivityEpoch;
+        })) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /* private */
@@ -444,6 +583,9 @@ void
 ConcaveHullOfPolygons::removeBorderTri(Tri* tri)
 {
     tri->remove();
+    if (polygonRings.size() > 1) {
+        active[triIndices.at(tri)] = false;
+    }
     hullTris.erase(tri);
     borderEdgeMap.erase(tri);
 }
@@ -499,6 +641,10 @@ ConcaveHullOfPolygons::createHullGeometry(bool isIncludeInput)
     }
     if (fillGeometry->isEmpty()) {
         return inputPolygons->clone();
+    }
+    if (hasNodedEdges) {
+        // CoverageUnion requires identical segmentation on both sides.
+        return inputPolygons->Union(fillGeometry.get());
     }
     //-- union with input polygons
     std::vector<std::unique_ptr<Geometry>> geoms;
