@@ -4005,6 +4005,10 @@ extern GEOSGeometry GEOS_DLL *GEOSDisjointSubsetUnion(const GEOSGeometry *g);
 * Intersection optimized for a rectangular clipping polygon.
 * Supposed to be faster than using GEOSIntersection(). Not
 * guaranteed to return valid results.
+*
+* Line segments along the rectangle boundary are retained.
+* Isolated point contacts between a line and the rectangle are discarded.
+*
 * \param g The input geometry to be clipped
 * \param xmin Left bound of clipping rectangle
 * \param ymin Lower bound of clipping rectangle
