@@ -5499,10 +5499,11 @@ extern GEOSGeometry GEOS_DLL *GEOSConcaveHullByLength(
 *        shortest edge lengths between the polygons.
 *        This normalizes the Maximum Edge Length to be scale-free.
 *        A value of 1 produces the convex hull; a value of 0 produces
-*        the original polygons.
+*        the most concave connected hull that contains the input polygons.
 * \param isTight does the hull follow the outer boundaries of the input polygons?
 * \param isHolesAllowed is the concave hull allowed to contain holes?
-* \return A newly allocated geometry of the concave hull. NULL on exception.
+* \return A newly allocated single connected polygon of the concave hull.
+*         NULL on exception.
 *
 * Caller is responsible for freeing with GEOSGeom_destroy().
 *
@@ -6314,7 +6315,7 @@ extern GEOSGeometry GEOS_DLL *GEOSCurveToLine(
     const GEOSGeometry* g,
     const GEOSCurveToLineParams* params);
 
-extern GEOSCurveToLineParams GEOS_DLL *GEOSCurveToLineParams_create(void);
+extern GEOSCurveToLineParams GEOS_DLL *GEOSCurveToLineParams_create();
 
 extern void GEOS_DLL GEOSCurveToLineParams_destroy(GEOSCurveToLineParams* params);
 
@@ -6356,7 +6357,7 @@ extern GEOSGeometry GEOS_DLL *GEOSLineToCurve(
     const GEOSGeometry* g,
     const GEOSLineToCurveParams* params);
 
-extern GEOSLineToCurveParams GEOS_DLL *GEOSLineToCurveParams_create(void);
+extern GEOSLineToCurveParams GEOS_DLL *GEOSLineToCurveParams_create();
 
 extern void GEOS_DLL GEOSLineToCurveParams_destroy(GEOSLineToCurveParams* params);
 

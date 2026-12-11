@@ -125,9 +125,10 @@ void object::test<4>()
 {
 
     const std::string wkt = "MULTIPOLYGON (((1 9, 5 8, 9 9, 9 6, 6 4, 4 4, 1 6, 1 9)), ((1 1, 4 3, 6 3, 9 1, 1 1)))";
-    checkHullTight(wkt, 0, wkt );
+    checkHullTight(wkt, 0,
+        "POLYGON ((1 1, 1 6, 1 9, 5 8, 9 9, 9 6, 6 4, 4 4, 4 3, 6 3, 9 1, 1 1))" );
     checkHullTight(wkt, 2,
-        "POLYGON ((6 3, 9 1, 1 1, 4 3, 4 4, 1 6, 1 9, 5 8, 9 9, 9 6, 6 4, 6 3))" );
+        "POLYGON ((6 4, 6 3, 9 1, 1 1, 4 3, 4 4, 1 6, 1 9, 5 8, 9 9, 9 6, 6 4))" );
     checkHullTight(wkt, 6,
         "POLYGON ((1 1, 1 6, 1 9, 5 8, 9 9, 9 6, 9 1, 1 1))" );
 }
@@ -154,15 +155,20 @@ void object::test<6>()
 
     const std::string wkt = "MULTIPOLYGON (((0 7, 4 10, 3 7, 5 6, 4 5, 0 7)), ((4 0, 0 2, 3 4, 5 3, 4 0)), ((9 10, 8 8, 10 9, 8 5, 10 3, 7 0, 6 3, 7 4, 7 6, 5 9, 9 10)))";
 
-    checkHullTight( wkt, 0, wkt );
+    checkHullTight( wkt, 0,
+        "POLYGON ((5 9, 3 7, 5 6, 4 5, 3 4, 5 3, 4 0, 0 2, 0 7, 4 10, 9 10, 8 8, 10 9, 8 5, 10 3, 7 0, 6 3, 7 4, 7 6, 5 9))" );
     checkHullTight( wkt, 2,
-        "POLYGON ((5 3, 4 0, 0 2, 3 4, 4 5, 0 7, 4 10, 5 9, 9 10, 8 8, 10 9, 8 5, 10 3, 7 0, 6 3, 5 3))" );
+        "POLYGON ((4 10, 5 9, 9 10, 8 8, 10 9, 8 5, 10 3, 7 0, 6 3, 5 3, 4 0, 0 2, 3 4, 4 5, 0 7, 4 10))" );
     checkHullTight( wkt, 4,
-        "POLYGON ((4 0, 0 2, 3 4, 4 5, 0 7, 4 10, 5 9, 9 10, 8 8, 10 9, 8 5, 10 3, 7 0, 4 0))" );
+        "POLYGON ((3 4, 4 5, 0 7, 4 10, 5 9, 9 10, 8 8, 10 9, 8 5, 10 3, 7 0, 4 0, 0 2, 3 4))" );
     checkHullTight( wkt, 100,
-        "POLYGON ((0 7, 4 10, 9 10, 8 8, 10 9, 8 5, 10 3, 7 0, 4 0, 0 2, 0 7))" );
+        "POLYGON ((4 10, 9 10, 8 8, 10 9, 8 5, 10 3, 7 0, 4 0, 0 2, 0 7, 4 10))" );
 
-    checkHullByLenRatio( wkt, 0, wkt);
+    std::unique_ptr<Geometry> input = reader_.read(wkt);
+    std::unique_ptr<Geometry> hull =
+        ConcaveHullOfPolygons::concaveHullByLengthRatio(input.get(), 0);
+    ensure_equals(hull->getGeometryTypeId(), geos::geom::GEOS_POLYGON);
+    ensure(hull->covers(input.get()));
     checkHullByLenRatio( wkt, 0.2,
         "POLYGON ((5 9, 9 10, 10 9, 8 5, 10 3, 7 0, 6 3, 5 3, 4 0, 0 2, 3 4, 4 5, 0 7, 4 10, 5 9))" );
     checkHullByLenRatio( wkt, 0.5,
@@ -179,15 +185,16 @@ template<>
 void object::test<7>()
 {
     const std::string wkt = "MULTIPOLYGON (((1 9, 5 9, 5 7, 3 7, 3 5, 1 5, 1 9)), ((1 4, 3 4, 3 2, 5 2, 5 0, 1 0, 1 4)), ((6 9, 8 9, 9 5, 8 0, 6 0, 6 2, 8 5, 6 7, 6 9)))";
-    checkHullWithHoles( wkt, 0.99, wkt);
+    checkHullWithHoles( wkt, 0.99,
+        "POLYGON ((6 7, 5 7, 3 7, 3 5, 3 4, 3 2, 5 2, 5 0, 1 0, 1 4, 1 5, 1 9, 5 9, 6 9, 8 9, 9 5, 8 0, 6 0, 6 2, 8 5, 6 7))");
     checkHullWithHoles( wkt, 1,
-        "POLYGON ((1 5, 1 9, 5 9, 6 9, 8 9, 9 5, 8 0, 6 0, 5 0, 1 0, 1 4, 1 5), (3 4, 3 2, 5 2, 6 2, 8 5, 6 7, 5 7, 3 7, 3 5, 3 4))");
+        "POLYGON ((6 0, 5 0, 1 0, 1 4, 1 5, 1 9, 5 9, 6 9, 8 9, 9 5, 8 0, 6 0), (5 2, 6 2, 8 5, 6 7, 5 7, 3 7, 3 5, 3 4, 3 2, 5 2))");
     checkHullWithHoles( wkt, 2.5,
-        "POLYGON ((1 5, 1 9, 5 9, 6 9, 8 9, 9 5, 8 0, 6 0, 5 0, 1 0, 1 4, 1 5), (3 4, 3 2, 5 2, 6 2, 8 5, 6 7, 5 7, 3 7, 3 5, 3 4))");
+        "POLYGON ((6 0, 5 0, 1 0, 1 4, 1 5, 1 9, 5 9, 6 9, 8 9, 9 5, 8 0, 6 0), (5 2, 6 2, 8 5, 6 7, 5 7, 3 7, 3 5, 3 4, 3 2, 5 2))");
     checkHullWithHoles( wkt, 4,
-        "POLYGON ((1 5, 1 9, 5 9, 6 9, 8 9, 9 5, 8 0, 6 0, 5 0, 1 0, 1 4, 1 5), (5 2, 6 2, 8 5, 6 7, 5 7, 3 5, 5 2))");
+        "POLYGON ((6 0, 5 0, 1 0, 1 4, 1 5, 1 9, 5 9, 6 9, 8 9, 9 5, 8 0, 6 0), (5 2, 6 2, 8 5, 6 7, 5 7, 3 5, 5 2))");
     checkHullWithHoles( wkt, 9,
-        "POLYGON ((6 9, 8 9, 9 5, 8 0, 6 0, 5 0, 1 0, 1 4, 1 5, 1 9, 5 9, 6 9))");
+        "POLYGON ((1 4, 1 5, 1 9, 5 9, 6 9, 8 9, 9 5, 8 0, 6 0, 5 0, 1 0, 1 4))");
 }
 
 // testPolygonHole
@@ -211,6 +218,44 @@ void object::test<9>()
         "MULTIPOLYGON (((1 1, 10 3, 19 1, 16 8, 19 7, 19 19, 10 20, 8 17, 1 19, 1 1), (3 4, 5 10, 3 16, 9 14, 14 15, 15 9, 13 5, 3 4)), ((6 10, 7 13, 10 12, 12 13, 13 11, 11 9, 13 8, 9 6, 6 6, 7 8, 6 10)))", 
         0.9, 
         "MULTIPOLYGON (((10 20, 19 19, 19 7, 19 1, 10 3, 1 1, 1 19, 10 20), (13 5, 15 9, 14 15, 9 14, 3 16, 5 10, 3 4, 13 5)), ((7 13, 10 12, 12 13, 13 11, 11 9, 13 8, 9 6, 6 6, 7 8, 6 10, 7 13)))" );    
+}
+
+template<>
+template<>
+void object::test<10>()
+{
+    set_test_name("boundary erosion keeps hull connected");
+
+    std::unique_ptr<Geometry> input = reader_.read(
+        "MULTIPOLYGON (((0 0, 1 0, 2 1, 1 1, 0 0), (0 0, 1 1, 2 1, 0 0)), "
+        "((8 2, 8 4, 10 4, 10 2, 8 2)), "
+        "((4 9, 5 9, 5 8, 4 8, 4 9)))");
+    std::unique_ptr<Geometry> inputShells = reader_.read(
+        "MULTIPOLYGON (((0 0, 1 0, 2 1, 1 1, 0 0)), "
+        "((8 2, 8 4, 10 4, 10 2, 8 2)), "
+        "((4 9, 5 9, 5 8, 4 8, 4 9)))");
+    for (double ratio : {0.47, 0.25, 0.0}) {
+        std::unique_ptr<Geometry> hull =
+            ConcaveHullOfPolygons::concaveHullByLengthRatio(input.get(), ratio);
+        ensure_equals(hull->getGeometryTypeId(), geos::geom::GEOS_POLYGON);
+        ensure(hull->isValid());
+        ensure(hull->covers(inputShells.get()));
+    }
+    for (bool tight : {false, true}) {
+        for (bool holesAllowed : {false, true}) {
+            double lastArea = std::numeric_limits<double>::infinity();
+            for (double ratio : {0.47, 0.25, 0.0}) {
+                std::unique_ptr<Geometry> hull =
+                    ConcaveHullOfPolygons::concaveHullByLengthRatio(
+                        inputShells.get(), ratio, tight, holesAllowed);
+                ensure_equals(hull->getGeometryTypeId(), geos::geom::GEOS_POLYGON);
+                ensure(hull->isValid());
+                ensure(hull->covers(inputShells.get()));
+                ensure(hull->getArea() <= lastArea);
+                lastArea = hull->getArea();
+            }
+        }
+    }
 }
 
 } // namespace tut
