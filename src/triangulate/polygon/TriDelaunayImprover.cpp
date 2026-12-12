@@ -19,6 +19,7 @@
 #include <geos/triangulate/tri/Tri.h>
 #include <geos/triangulate/tri/TriList.h>
 #include <geos/triangulate/polygon/TriDelaunayImprover.h>
+#include <geos/util/Interrupt.h>
 
 
 
@@ -55,6 +56,9 @@ TriDelaunayImprover::improveScan(TriList<Tri>& tris)
     std::size_t improveCount = 0;
     if (tris.size() == 0) return 0; // Fend off infinite loop
     for (std::size_t i = 0; i < tris.size() - 1; i++) {
+        if ((i % 1000) == 0) {
+            GEOS_CHECK_FOR_INTERRUPTS();
+        }
         Tri* tri = tris[i];
         for (TriIndex j = 0; j < 3; j++) {
             if (improveNonDelaunay(tri, j)) {

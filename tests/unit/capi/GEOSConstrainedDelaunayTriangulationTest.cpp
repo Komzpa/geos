@@ -5,6 +5,7 @@
 // geos
 #include <geos_c.h>
 // std
+#include <memory>
 
 #include "capi_test_utils.h"
 
@@ -79,6 +80,29 @@ void object::test<4>()
     ensure("curved geometry not supported", result_ == nullptr);
 }
 
+template<>
+template<>
+void object::test<5>()
+{
+    set_test_name("interrupt constrained triangulation");
+    std::unique_ptr<GEOSContextHandle_HS, decltype(&GEOS_finish_r)> context(GEOS_init_r(), GEOS_finish_r);
+    ensure(context != nullptr);
+
+    geom1_ = fromWKT("POINT (0 0)");
+    input_ = GEOSBuffer_r(context.get(), geom1_, 1, 1024);
+    ensure(input_);
+
+    int checks = 0;
+    GEOSContext_setInterruptCallback_r(context.get(), [](void* data) {
+        return static_cast<int>(++*static_cast<int*>(data) >= 2);
+    }, &checks);
+    result_ = GEOSConstrainedDelaunayTriangulation_r(context.get(), input_);
+    GEOSContext_setInterruptCallback_r(context.get(), nullptr, nullptr);
+    ensure("triangulation was not interrupted", result_ == nullptr);
+
+    result_ = GEOSConstrainedDelaunayTriangulation_r(context.get(), input_);
+    ensure(result_);
+}
 
 } // namespace tut
 

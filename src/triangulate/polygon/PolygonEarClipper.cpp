@@ -23,6 +23,7 @@
 #include <geos/triangulate/tri/TriList.h>
 #include <geos/triangulate/polygon/PolygonEarClipper.h>
 #include <geos/util/IllegalStateException.h>
+#include <geos/util/Interrupt.h>
 
 using geos::geom::Envelope;
 using geos::geom::Polygon;
@@ -94,7 +95,11 @@ PolygonEarClipper::compute(TriList<Tri>& triList)
      * Scan continuously around vertex ring,
      * until all ears have been found.
      */
+    std::size_t iterationCount = 0;
     while (true) {
+        if ((iterationCount++ % 1000) == 0) {
+            GEOS_CHECK_FOR_INTERRUPTS();
+        }
         /**
         * Non-convex corner- remove if flat, or skip
         * (a concave corner will turn into a convex corner

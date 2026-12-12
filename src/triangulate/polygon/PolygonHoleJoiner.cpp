@@ -29,6 +29,7 @@
 #include <geos/noding/NodedSegmentString.h>
 #include <geos/triangulate/polygon/PolygonNoder.h>
 #include <geos/util/IllegalStateException.h>
+#include <geos/util/Interrupt.h>
 
 #include <geos/triangulate/polygon/PolygonHoleJoiner.h>
 
@@ -182,6 +183,7 @@ PolygonHoleJoiner::joinHoles()
     joinedPts.insert(joinedRing.items<Coordinate>().begin(), joinedRing.items<Coordinate>().end());
 
     for (std::size_t i = 0; i < holeRings.size(); i++) {
+        GEOS_CHECK_FOR_INTERRUPTS();
         joinHole(i, *(holeRings[i]));
     }
 }
