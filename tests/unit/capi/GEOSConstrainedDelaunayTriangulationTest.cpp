@@ -105,5 +105,28 @@ void object::test<5>()
     ensure(!GEOSHasM(result_));
 }
 
+template<>
+template<>
+void object::test<6>()
+{
+    set_test_name("interrupt constrained triangulation");
+    useContext();
+
+    geom1_ = fromWKT("POINT (0 0)");
+    input_ = GEOSBuffer_r(ctxt_, geom1_, 1, 1024);
+    ensure(input_);
+
+    int checks = 0;
+    GEOSContext_setInterruptCallback_r(ctxt_, [](void* data) {
+        return static_cast<int>(++*static_cast<int*>(data) >= 2);
+    }, &checks);
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    GEOSContext_setInterruptCallback_r(ctxt_, nullptr, nullptr);
+    ensure("triangulation was not interrupted", result_ == nullptr);
+
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    ensure(result_);
+}
+
 } // namespace tut
 
