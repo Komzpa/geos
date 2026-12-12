@@ -224,11 +224,35 @@ template<>
 void object::test<10>
 ()
 {
+    set_test_name("curved inputs");
+    useContext();
+
     input_ = fromWKT("CURVEPOLYGON (COMPOUNDCURVE(CIRCULARSTRING (0 0, 1 1, 2 0), (2 0, 0 0)))");
     ensure(input_);
 
-    result_ = GEOSPointOnSurface(input_);
+    result_ = GEOSPointOnSurface_r(ctxt_, input_);
     ensure("curved geometry not supported", result_ == nullptr);
+
+    useCurveConversion();
+    result_ = GEOSPointOnSurface_r(ctxt_, input_);
+    ensure(result_);
+
+    ensure_equals(GEOSContains_r(ctxt_, input_, result_), 1);
+}
+
+template<>
+template<>
+void object::test<11>()
+{
+    set_test_name("Z/M values ignored");
+
+    input_ = fromWKT("POLYGON ZM ((0 0 4 2, 10 0 8 4, 10 10 12 6, 0 10 8 1, 0 0 4 2))");
+    ensure(input_);
+
+    result_ = GEOSPointOnSurface(input_);
+    ensure(result_);
+    ensure(!GEOSHasZ(result_));
+    ensure(!GEOSHasM(result_));
 }
 
 } // namespace tut

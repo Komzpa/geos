@@ -208,16 +208,16 @@ LineSequencer::buildSequencedGeometry(const Sequences& sequences)
                 i2End = seq.end(); i2 != i2End; ++i2) {
             const planargraph::DirectedEdge* de = *i2;
             LineMergeEdge* e = detail::down_cast<LineMergeEdge* >(de->getEdge());
-            const LineString* line = e->getLine();
+            const auto* curve = e->getCurve();
 
             // lineToAdd will be a *copy* of input things
-            std::unique_ptr<LineString> lineToAdd;
+            std::unique_ptr<Geometry> lineToAdd;
 
-            if(! de->getEdgeDirection() && ! line->isClosed()) {
-                lineToAdd = line->reverse();
+            if(! de->getEdgeDirection() && ! curve->isClosed()) {
+                lineToAdd = curve->reverse();
             }
             else {
-                lineToAdd = line->clone();
+                lineToAdd = curve->clone();
             }
 
             lines.push_back(std::move(lineToAdd));
@@ -291,9 +291,9 @@ LineSequencer::addReverseSubpath(const planargraph::DirectedEdge* de,
     using planargraph::DirectedEdge;
 
     // trace an unvisited path *backwards* from this de
-    Node* endNode = de->getToNode();
+    const Node* endNode = de->getToNode();
 
-    Node* fromNode = nullptr;
+    const Node* fromNode = nullptr;
     while(true) {
         deList.insert(lit, de->getSym());
         de->getEdge()->setVisited(true);
@@ -365,8 +365,8 @@ LineSequencer::orient(planargraph::DirectedEdge::NonConstList* seq)
 
     const DirectedEdge* startEdge = seq->front();
     const DirectedEdge* endEdge = seq->back();
-    Node* startNode = startEdge->getFromNode();
-    Node* endNode = endEdge->getToNode();
+    const Node* startNode = startEdge->getFromNode();
+    const Node* endNode = endEdge->getToNode();
 
     bool flipSeq = false;
     bool hasDegree1Node = \

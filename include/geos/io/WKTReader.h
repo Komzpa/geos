@@ -115,6 +115,7 @@ public:
     }
 
     std::unique_ptr<geom::Geometry> read(const std::string& wellKnownText) const;
+    std::unique_ptr<geom::CoordinateSequence> readCoordinates(const std::string& wellKnownText) const;
 
 protected:
     std::unique_ptr<geom::CoordinateSequence> getCoordinates(io::StringTokenizer* tokenizer, OrdinateSet& ordinates) const;
@@ -148,6 +149,7 @@ private:
     const geom::GeometryFactory* geometryFactory;
     const geom::PrecisionModel* precisionModel;
     bool fixStructure;
+    mutable int parseDepth_ = 0;
 
     void getPreciseCoordinate(io::StringTokenizer* tokenizer, OrdinateSet& ordinateFlags, geom::CoordinateXYZM&) const;
 

@@ -193,14 +193,55 @@ void object::test<9>
 {
     GEOSGeometry* geoms[2];
     geoms[0] = fromWKT("POLYGON ((0 0, 1 0, 1 1, 0 0))");
-    geoms[1] = fromWKT("CURVEPOLYGON (CIRCULARSTRING (10 10, 20 10, 15 15, 10 10))");
+    geoms[1] = fromWKT("CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (10 10, 20 10, 15 15), (15 15, 10 10)))");
 
     result_ = GEOSGeom_createCollection(GEOS_MULTISURFACE, geoms, 2);
-    expected_ = fromWKT("MULTISURFACE (((0 0, 1 0, 1 1, 0 0)), CURVEPOLYGON (CIRCULARSTRING (10 10, 20 10, 15 15, 10 10)))");
+    expected_ = fromWKT("MULTISURFACE (((0 0, 1 0, 1 1, 0 0)), CURVEPOLYGON (COMPOUNDCURVE(CIRCULARSTRING (10 10, 20 10, 15 15), (15 15, 10 10))))");
 
     ensure_geometry_equals_identical(result_, expected_);
 }
 
 
-} // namespace tut
+// Error on an element of another type, ownership is still transferred
+template<>
+template<>
+void object::test<10>
+()
+{
+    GEOSGeometry* points[2];
+    points[0] = fromWKT("POINT (0 0)");
+    points[1] = fromWKT("LINESTRING (0 0, 1 1)");
+    geom1_ = GEOSGeom_createCollection(GEOS_MULTIPOINT, points, 2);
+    ensure(geom1_ == nullptr);
 
+    GEOSGeometry* lines[2];
+    lines[0] = fromWKT("LINESTRING (0 0, 1 1)");
+    lines[1] = fromWKT("MULTILINESTRING ((2 2, 3 3))");
+    geom1_ = GEOSGeom_createCollection(GEOS_MULTILINESTRING, lines, 2);
+    ensure(geom1_ == nullptr);
+
+    GEOSGeometry* polygons[2];
+    polygons[0] = fromWKT("POLYGON ((0 0, 1 0, 1 1, 0 0))");
+    polygons[1] = fromWKT("POINT (5 5)");
+    geom1_ = GEOSGeom_createCollection(GEOS_MULTIPOLYGON, polygons, 2);
+    ensure(geom1_ == nullptr);
+}
+
+// A LinearRing is accepted as an element of a MultiLineString
+template<>
+template<>
+void object::test<11>
+()
+{
+    GEOSGeometry* lines[2];
+    lines[0] = fromWKT("LINEARRING (0 0, 1 0, 1 1, 0 0)");
+    lines[1] = fromWKT("LINESTRING (2 2, 3 3)");
+    geom1_ = GEOSGeom_createCollection(GEOS_MULTILINESTRING, lines, 2);
+    ensure(geom1_ != nullptr);
+
+    ensure_equals(GEOSGeomTypeId(geom1_), GEOS_MULTILINESTRING);
+    ensure_equals(GEOSGetNumGeometries(geom1_), 2);
+    ensure_equals(GEOSGeomTypeId(GEOSGetGeometryN(geom1_, 0)), GEOS_LINEARRING);
+}
+
+} // namespace tut

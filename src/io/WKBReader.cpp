@@ -39,6 +39,7 @@
 #include <geos/geom/PrecisionModel.h>
 #include <geos/util.h>
 
+#include <array>
 #include <iomanip>
 #include <ostream>
 #include <sstream>
@@ -46,6 +47,9 @@
 
 //#define DEBUG_WKB_READER 1
 
+#if DEBUG_WKB_READER
+#include <iostream>
+#endif
 
 using namespace geos::geom;
 
@@ -74,17 +78,32 @@ WKBReader::setFixStructure(bool doFixStructure)
 std::ostream&
 WKBReader::printHEX(std::istream& is, std::ostream& os)
 {
-    static const char hex[] = "0123456789ABCDEF";
+    static constexpr char hex[] = "0123456789ABCDEF";
 
-    std::streampos pos = is.tellg(); // take note of input stream get pointer
+    const std::streampos pos = is.tellg(); // take note of input stream get pointer
     is.seekg(0, std::ios::beg); // rewind input stream
 
-    char each = 0;
-    while(is.read(&each, 1)) {
-        const unsigned char c = static_cast<unsigned char>(each);
-        int low = (c & 0x0F);
-        int high = (c >> 4);
-        os << hex[high] << hex[low];
+    // Convert and write in blocks
+    std::array<char, 4096> in{};
+    std::array<char, 2*in.size()> out{};
+    bool first = true;
+    while(is.read(in.data(), in.size()) || is.gcount() > 0) {
+        const std::size_t n = static_cast<std::size_t>(is.gcount());
+        for(std::size_t i = 0; i < n; ++i) {
+            const unsigned char c = static_cast<unsigned char>(in[i]);
+            out[2 * i] = hex[c >> 4];
+            out[2 * i + 1] = hex[c & 0x0F];
+        }
+
+        std::size_t start = 0;
+        if(first) {
+            // Write the first digit with operator<< so that a width set
+            // on os applies to it
+            os << out[0];
+            start = 1;
+            first = false;
+        }
+        os.write(out.data() + start, static_cast<std::streamsize>(2 * n - start));
     }
 
     is.clear(); // clear input stream eof flag
@@ -96,51 +115,35 @@ WKBReader::printHEX(std::istream& is, std::ostream& os)
 
 namespace {
 
-unsigned char
-ASCIIHexToUChar(char val)
+constexpr std::array<unsigned char, 256>
+makeHexDigitValues()
 {
-    switch(val) {
-    case '0' :
-        return 0;
-    case '1' :
-        return 1;
-    case '2' :
-        return 2;
-    case '3' :
-        return 3;
-    case '4' :
-        return 4;
-    case '5' :
-        return 5;
-    case '6' :
-        return 6;
-    case '7' :
-        return 7;
-    case '8' :
-        return 8;
-    case '9' :
-        return 9;
-    case 'A' :
-    case 'a' :
-        return 10;
-    case 'B' :
-    case 'b' :
-        return 11;
-    case 'C' :
-    case 'c' :
-        return 12;
-    case 'D' :
-    case 'd' :
-        return 13;
-    case 'E' :
-    case 'e' :
-        return 14;
-    case 'F' :
-    case 'f' :
-        return 15;
-    default:
+    std::array<unsigned char, 256> values{};
+    for(std::size_t i = 0; i < values.size(); ++i) {
+        values[i] = 0xFF;
+    }
+    for(std::size_t i = 0; i < 10; ++i) {
+        values['0' + i] = static_cast<unsigned char>(i);
+    }
+    for(std::size_t i = 0; i < 6; ++i) {
+        values['A' + i] = static_cast<unsigned char>(10 + i);
+        values['a' + i] = static_cast<unsigned char>(10 + i);
+    }
+    return values;
+}
+
+// Hex digit value by character, 0xFF for non-digits
+constexpr std::array<unsigned char, 256> hexDigitValues = makeHexDigitValues();
+
+unsigned char
+decodeHexPair(int high, int low)
+{
+    const unsigned char h = hexDigitValues[static_cast<unsigned char>(high)];
+    const unsigned char l = hexDigitValues[static_cast<unsigned char>(low)];
+    if((h | l) > 0x0F) {
         throw ParseException("Invalid HEX char");
     }
+    return static_cast<unsigned char>((h << 4) | l);
 }
 
 }  // namespace
@@ -150,44 +153,55 @@ ASCIIHexToUChar(char val)
 std::unique_ptr<Geometry>
 WKBReader::readHEX(std::istream& is)
 {
-    // setup input/output stream
-    std::stringstream os(std::ios_base::binary | std::ios_base::in | std::ios_base::out);
+    std::vector<unsigned char> buf;
 
-    while(true) {
-        const int input_high = is.get();
-        if(input_high == std::char_traits<char>::eof()) {
-            break;
+    // Read the stream buffer directly. Consumes the same characters and
+    // sets the same state bits as calling is.get() per character.
+    const std::istream::sentry ok(is, true);
+    constexpr int eof = std::char_traits<char>::eof();
+
+    if(ok) {
+        std::streambuf& sb = *is.rdbuf();
+
+        while(true) {
+            const int high = sb.sbumpc();
+            if(high == eof) {
+                is.setstate(std::ios_base::eofbit | std::ios_base::failbit);
+                break;
+            }
+
+            const int low = sb.sbumpc();
+            if(low == eof) {
+                is.setstate(std::ios_base::eofbit | std::ios_base::failbit);
+                throw ParseException("Premature end of HEX string");
+            }
+
+            buf.push_back(decodeHexPair(high, low));
         }
-
-        const int input_low = is.get();
-        if(input_low == std::char_traits<char>::eof()) {
-            throw ParseException("Premature end of HEX string");
-        }
-
-        const char high = static_cast<char>(input_high);
-        const char low = static_cast<char>(input_low);
-
-        const unsigned char result_high = ASCIIHexToUChar(high);
-        const unsigned char result_low = ASCIIHexToUChar(low);
-
-        const unsigned char value =
-            static_cast<unsigned char>((result_high << 4) + result_low);
-
-#if DEBUG_HEX_READER
-        std::size_t << "HEX " << high << low << " -> DEC " << (int)value << std::endl;
-#endif
-        // write the value to the output stream
-        os << value;
     }
 
     // now call read to convert the geometry
-    return this->read(os);
+    return read(buf.data(), buf.size());
+}
+
+std::unique_ptr<Geometry>
+WKBReader::readHEX(std::string_view hex)
+{
+    // Same checks, in the same order, as readHEX(std::istream&)
+    std::vector<unsigned char> buf(hex.size() / 2);
+    for(std::size_t i = 0; i < buf.size(); ++i) {
+        buf[i] = decodeHexPair(hex[2 * i], hex[2 * i + 1]);
+    }
+    if(hex.size() % 2 != 0) {
+        throw ParseException("Premature end of HEX string");
+    }
+
+    return read(buf.data(), buf.size());
 }
 
 void
 WKBReader::minMemSize(geom::GeometryTypeId geomType, uint64_t size) const
 {
-    uint64_t minSize = 0;
     constexpr uint64_t minCoordSize = 2 * sizeof(double);
     constexpr uint64_t minPtSize = (1+4) + minCoordSize;
     constexpr uint64_t minLineSize = (1+4+4); // empty line
@@ -195,35 +209,36 @@ WKBReader::minMemSize(geom::GeometryTypeId geomType, uint64_t size) const
     constexpr uint64_t minPolySize = (1+4+4); // empty polygon
     constexpr uint64_t minGeomSize = minLineSize;
 
+    uint64_t perElement = 0;
     switch(geomType) {
         case GEOS_LINESTRING:
         case GEOS_LINEARRING:
         case GEOS_CIRCULARSTRING:
         case GEOS_COMPOUNDCURVE:
         case GEOS_POINT:
-            minSize = size * minCoordSize;
+            perElement = minCoordSize;
             break;
         case GEOS_POLYGON:
         case GEOS_CURVEPOLYGON:
-            minSize = size * minRingSize;
+            perElement = minRingSize;
             break;
         case GEOS_MULTIPOINT:
-            minSize = size * minPtSize;
+            perElement = minPtSize;
             break;
         case GEOS_MULTILINESTRING:
         case GEOS_MULTICURVE:
-            minSize = size * minLineSize;
+            perElement = minLineSize;
             break;
         case GEOS_MULTIPOLYGON:
         case GEOS_MULTISURFACE:
-            minSize = size * minPolySize;
+            perElement = minPolySize;
             break;
         case GEOS_GEOMETRYCOLLECTION:
-            minSize = size * minGeomSize;
+            perElement = minGeomSize;
             break;
     }
 
-    if (dis.size() < minSize) {
+    if (perElement > 0 && size > dis.size() / perElement) {
         throw ParseException("Input buffer is smaller than requested object size");
     }
 }
@@ -245,18 +260,27 @@ WKBReader::read(std::istream& is)
 std::unique_ptr<Geometry>
 WKBReader::read(const unsigned char* buf, size_t size)
 {
+    parseDepth_ = 0;
     dis = ByteOrderDataInStream(buf, size); // will default to machine endian
     return readGeometry();
 }
 
+static constexpr int MAX_PARSE_DEPTH = 100;
+
 std::unique_ptr<Geometry>
 WKBReader::readGeometry()
 {
+    if (parseDepth_ >= MAX_PARSE_DEPTH) {
+        throw ParseException("Input geometry exceeds nesting depth limit");
+    }
+    ++parseDepth_;
+    struct DepthGuard { int& d; ~DepthGuard() { --d; } } guard{parseDepth_};
+
     // determine byte order
     unsigned char byteOrder = dis.readByte();
 
 #if DEBUG_WKB_READER
-    std::size_t << "WKB byteOrder: " << (int)byteOrder << std::endl;
+    std::cout << "WKB byteOrder: " << (int)byteOrder << std::endl;
 #endif
 
     // default is machine endian
@@ -279,7 +303,7 @@ WKBReader::readGeometry()
     int sfsqlHasM = (typeInt & 0x40000000) != 0;
 
 #if DEBUG_WKB_READER
-    std::size_t << "WKB geometryType: " << geometryType << std::endl;
+    std::cout << "WKB geometryType: " << geometryType << std::endl;
 #endif
 
     hasZ = sfsqlHasZ || isoHasZ;
@@ -295,17 +319,17 @@ WKBReader::readGeometry()
     }
 
 #if DEBUG_WKB_READER
-    std::size_t << "WKB hasZ: " << hasZ << std::endl;
+    std::cout << "WKB hasZ: " << hasZ << std::endl;
 #endif
 
 #if DEBUG_WKB_READER
-    std::size_t << "WKB dimensions: " << inputDimension << std::endl;
+    std::cout << "WKB dimensions: " << inputDimension << std::endl;
 #endif
 
     bool hasSRID = ((typeInt & 0x20000000) != 0);
 
 #if DEBUG_WKB_READER
-    std::size_t << "WKB hasSRID: " << hasSRID << std::endl;
+    std::cout << "WKB hasSRID: " << hasSRID << std::endl;
 #endif
 
     int SRID = 0;
@@ -382,7 +406,7 @@ WKBReader::readLineString()
     uint32_t size = dis.readUnsigned();
     minMemSize(GEOS_LINESTRING, size);
 #if DEBUG_WKB_READER
-    std::size_t << "WKB npoints: " << size << std::endl;
+    std::cout << "WKB npoints: " << size << std::endl;
 #endif
     auto pts = readCoordinateSequence(size);
     return factory.createLineString(std::move(pts));
@@ -394,7 +418,7 @@ WKBReader::readLinearRing()
     uint32_t size = dis.readUnsigned();
     minMemSize(GEOS_LINEARRING, size);
 #if DEBUG_WKB_READER
-    std::size_t << "WKB npoints: " << size << std::endl;
+    std::cout << "WKB npoints: " << size << std::endl;
 #endif
     auto pts = readCoordinateSequence(size);
     // Replace unclosed ring with closed
@@ -435,7 +459,7 @@ WKBReader::readPolygon()
     minMemSize(GEOS_POLYGON, numRings);
 
 #if DEBUG_WKB_READER
-    std::size_t << "WKB numRings: " << numRings << std::endl;
+    std::cout << "WKB numRings: " << numRings << std::endl;
 #endif
 
     std::unique_ptr<LinearRing> shell;
@@ -465,7 +489,7 @@ WKBReader::readCurvePolygon()
     minMemSize(GEOS_POLYGON, numRings);
 
 #if DEBUG_WKB_READER
-    std::size_t << "WKB numRings: " << numRings << std::endl;
+    std::cout << "WKB numRings: " << numRings << std::endl;
 #endif
 
     if (numRings == 0) {
@@ -608,7 +632,7 @@ WKBReader::readCoordinate()
         }
     }
 #if DEBUG_WKB_READER
-    std::size_t << "WKB coordinate: " << ordValues[0] << "," << ordValues[1] << std::endl;
+    std::cout << "WKB coordinate: " << ordValues[0] << "," << ordValues[1] << std::endl;
 #endif
 }
 

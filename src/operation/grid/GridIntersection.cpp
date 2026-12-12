@@ -22,6 +22,7 @@
 #include <geos/operation/grid/Cell.h>
 #include <geos/operation/grid/FloodFill.h>
 #include <geos/operation/grid/GridIntersection.h>
+#include <geos/operation/grid/PerimeterDistance.h>
 #include <geos/operation/overlayng/CoverageUnion.h>
 #include <geos/util.h>
 
@@ -32,6 +33,24 @@ using geos::geom::Envelope;
 using geos::geom::CoordinateXY;
 
 namespace geos::operation::grid {
+
+static Envelope
+getDomain(const Envelope& gridExtent, const Envelope& geomExtent)
+{
+    constexpr double PADDED_CELL_SIZE = 1.0;
+    constexpr double PADDED_CELL_RELATIVE_SIZE = 1e-12;
+
+    Envelope padded(gridExtent);
+    padded.expandToInclude(geomExtent);
+
+    const double xmag = std::max(std::abs(padded.getMinX()), std::abs(padded.getMaxX()));
+    const double ymag = std::max(std::abs(padded.getMinY()), std::abs(padded.getMaxY()));
+
+    padded.expandBy(std::max(PADDED_CELL_SIZE, PADDED_CELL_RELATIVE_SIZE * xmag),
+                    std::max(PADDED_CELL_SIZE, PADDED_CELL_RELATIVE_SIZE * ymag));
+
+    return padded;
+}
 
 std::shared_ptr<Matrix<float>>
 GridIntersection::getIntersectionFractions(const Grid<bounded_extent>& raster_grid, const Geometry& g)
@@ -50,11 +69,42 @@ GridIntersection::getIntersectionFractions(const Grid<bounded_extent>& raster_gr
 static Cell*
 get_cell(Matrix<std::unique_ptr<Cell>>& cells, const Grid<infinite_extent>& ex, size_t row, size_t col)
 {
+    // A traversal that leaves the grid through its first row or column
+    // wraps around to SIZE_MAX, so one comparison covers both directions.
+    if (row >= cells.getNumRows() || col >= cells.getNumCols()) {
+        throw util::GEOSException("Grid traversal left the grid.");
+    }
+
     if (cells(row, col) == nullptr) {
         cells(row, col) = std::make_unique<Cell>(ex.getCellEnvelope(row, col));
     }
 
     return cells(row, col).get();
+}
+
+static Grid<infinite_extent>
+getSubgrid(const Envelope& box, const Grid<infinite_extent>& geometry_grid)
+{
+    Envelope cropped_ring_extent = geometry_grid.getExtent().intersection(box);
+    return geometry_grid.shrinkToFit(cropped_ring_extent);
+}
+
+static Grid<infinite_extent>
+getSubgrid(const Geometry& ls, const Grid<infinite_extent>& geometry_grid)
+{
+    return getSubgrid(*ls.getEnvelopeInternal(), geometry_grid);
+}
+
+
+template<typename T>
+static void
+initialize(const T& geom, const Grid<infinite_extent> geom_grid, Matrix<float>* cov)
+{
+    const auto subgrid = getSubgrid(geom, geom_grid);
+
+    if (subgrid.getNumRows() < geom_grid.getNumRows() || subgrid.getNumCols() < geom_grid.getNumCols()) {
+        cov->fill(0);
+    }
 }
 
 Envelope
@@ -82,8 +132,8 @@ GridIntersection::processingRegion(const Envelope& raster_extent, const Geometry
     return ret;
 }
 
-GridIntersection::GridIntersection(const Grid<bounded_extent>& raster_grid, const Geometry& g, std::shared_ptr<Matrix<float>> cov)
-  : m_geometry_grid{ make_infinite(raster_grid, *g.getEnvelopeInternal()) }
+GridIntersection::GridIntersection(const Grid<bounded_extent>& raster_grid, const Geometry& g, const std::shared_ptr<Matrix<float>>& cov)
+  : m_geometry_grid{ make_infinite(raster_grid, getDomain(raster_grid.getExtent(), *g.getEnvelopeInternal())) }
   , m_results{ cov ? cov : std::make_shared<Matrix<float>>(raster_grid.getNumRows(), raster_grid.getNumCols()) }
   , m_first_geom{ true }
   , m_areal{ false }
@@ -93,15 +143,25 @@ GridIntersection::GridIntersection(const Grid<bounded_extent>& raster_grid, cons
     }
 
     if (!m_geometry_grid.isEmpty()) {
+        if (cov) {
+            initialize(g, m_geometry_grid, cov.get());
+        }
+
         process(g);
     }
 }
 
-GridIntersection::GridIntersection(const Grid<bounded_extent>& raster_grid, const Envelope& box, std::shared_ptr<Matrix<float>> cov)
-  : m_geometry_grid{ make_infinite(raster_grid, box) }
+GridIntersection::GridIntersection(const Grid<bounded_extent>& raster_grid, const Envelope& box, const std::shared_ptr<Matrix<float>>& cov)
+  : m_geometry_grid{ make_infinite(raster_grid, getDomain(raster_grid.getExtent(), box)) }
   , m_results{ cov ? cov : std::make_shared<Matrix<float>>(raster_grid.getNumRows(), raster_grid.getNumCols()) }
+  , m_first_geom { true }
+  , m_areal{ false }
 {
     if (!m_geometry_grid.isEmpty()) {
+        if (cov) {
+            initialize(box, m_geometry_grid, cov.get());
+        }
+
         processRectangularRing(box, true);
     }
 }
@@ -135,19 +195,6 @@ GridIntersection::process(const Geometry& g)
     }
 }
 
-static Grid<infinite_extent>
-get_box_grid(const Envelope& box, const Grid<infinite_extent>& geometry_grid)
-{
-    Envelope cropped_ring_extent = geometry_grid.getExtent().intersection(box);
-    return geometry_grid.shrinkToFit(cropped_ring_extent);
-}
-
-static Grid<infinite_extent>
-get_ring_grid(const Geometry& ls, const Grid<infinite_extent>& geometry_grid)
-{
-    return get_box_grid(*ls.getEnvelopeInternal(), geometry_grid);
-}
-
 void
 GridIntersection::processRectangularRing(const Envelope& box, bool exterior_ring)
 {
@@ -155,7 +202,11 @@ GridIntersection::processRectangularRing(const Envelope& box, bool exterior_ring
         return;
     }
 
-    auto ring_grid = get_box_grid(box, m_geometry_grid);
+    auto ring_grid = getSubgrid(box, m_geometry_grid);
+
+    if (ring_grid.isEmpty()) {
+        return;
+    }
 
     auto row_min = ring_grid.getRow(box.getMaxY());
     auto row_max = ring_grid.getRow(box.getMinY());
@@ -247,7 +298,7 @@ GridIntersection::setAreal(bool areal)
         m_areal = areal;
     } else {
         if (m_areal != areal) {
-            throw std::runtime_error("Mixed-type geometries not supported.");
+            throw util::GEOSException("Mixed-type geometries not supported.");
         }
     }
 }
@@ -308,8 +359,8 @@ collect_lengths(const Matrix<std::unique_ptr<Cell>>& cells)
     return lengths;
 }
 
-void
-traverse_cells(Matrix<std::unique_ptr<Cell>>& cells, std::vector<CoordinateXY>& coords, const Grid<infinite_extent>& ring_grid, bool areal)
+static void
+traverseCells(Matrix<std::unique_ptr<Cell>>& cells, std::vector<CoordinateXY>& coords, const Grid<infinite_extent>& ring_grid, bool areal, bool exitOnBoundary, const void* parentage)
 {
     size_t pos = 0;
     size_t row = ring_grid.getRow(coords.front().y);
@@ -323,7 +374,7 @@ traverse_cells(Matrix<std::unique_ptr<Cell>>& cells, std::vector<CoordinateXY>& 
             const CoordinateXY* next_coord = last_exit ? last_exit : &coords[pos];
             const CoordinateXY* prev_coord = pos > 0 ? &coords[pos - 1] : nullptr;
 
-            cell.take(*next_coord, prev_coord);
+            cell.take(*next_coord, prev_coord, exitOnBoundary, parentage);
 
             if (cell.getLastTraversal().isExited()) {
                 // Only push our exit coordinate if it's not same as the
@@ -371,7 +422,7 @@ traverse_cells(Matrix<std::unique_ptr<Cell>>& cells, std::vector<CoordinateXY>& 
                     col++;
                     break;
                 default:
-                    throw std::runtime_error("Invalid traversal");
+                    throw util::GEOSException("Invalid traversal");
             }
         }
     }
@@ -401,7 +452,7 @@ GridIntersection::processLine(const LineString& ls, bool exterior_ring)
         }
     }
 
-    Grid<infinite_extent> ring_grid = get_ring_grid(ls, m_geometry_grid);
+    Grid<infinite_extent> ring_grid = getSubgrid(ls, m_geometry_grid);
 
     size_t rows = ring_grid.getNumRows();
     size_t cols = ring_grid.getNumCols();
@@ -437,7 +488,7 @@ GridIntersection::processLine(const LineString& ls, bool exterior_ring)
     }
 
     Matrix<std::unique_ptr<Cell>> cells(ring_grid.getNumRows(), ring_grid.getNumCols());
-    traverse_cells(cells, coordsVec, ring_grid, m_areal);
+    traverseCells(cells, coordsVec, ring_grid, m_areal, false, &ls);
 
     // Compute the fraction covered for all cells and assign it to
     // the area matrix
@@ -463,8 +514,8 @@ GridIntersection::addRingResults(size_t i0, size_t j0, const Matrix<float>& area
     }
 }
 
-void
-traverse_ring(Matrix<std::unique_ptr<Cell>>& cells, const Grid<infinite_extent>& grid, const LineString& g, bool want_ccw)
+static void
+traverseRing(Matrix<std::unique_ptr<Cell>>& cells, const Grid<infinite_extent>& grid, const LineString& g, bool want_ccw, bool exitOnBoundary)
 {
     const geom::CoordinateSequence& seq = *g.getCoordinatesRO();
 
@@ -473,12 +524,12 @@ traverse_ring(Matrix<std::unique_ptr<Cell>>& cells, const Grid<infinite_extent>&
 
     if (want_ccw != algorithm::Orientation::isCCW(&seq)) {
       std::reverse(coords.begin(), coords.end());
-   }
-    traverse_cells(cells, coords, grid, true);
+    }
+    traverseCells(cells, coords, grid, true, exitOnBoundary, &g);
 }
 
-void
-traverse_polygons(Matrix<std::unique_ptr<Cell>>& cells, const Grid<infinite_extent>& grid, const Geometry& g)
+static void
+traversePolygons(Matrix<std::unique_ptr<Cell>>& cells, const Grid<infinite_extent>& grid, const Geometry& g, bool exitOnBoundary)
 {
     using geom::GeometryTypeId;
 
@@ -490,34 +541,89 @@ traverse_polygons(Matrix<std::unique_ptr<Cell>>& cells, const Grid<infinite_exte
         if (typ == GeometryTypeId::GEOS_POLYGON) {
             const Polygon& poly = static_cast<const Polygon&>(gi);
             const LineString& shell = *poly.getExteriorRing();
-            traverse_ring(cells, grid, shell, true);
+            traverseRing(cells, grid, shell, true, exitOnBoundary);
 
             std::size_t nrings = poly.getNumInteriorRing();
             for (std::size_t j = 0; j < nrings; j++) {
-                traverse_ring(cells, grid, *poly.getInteriorRingN(j), false);
+                traverseRing(cells, grid, *poly.getInteriorRingN(j), false, exitOnBoundary);
             }
         } else if (typ == GeometryTypeId::GEOS_MULTIPOLYGON || typ == GeometryTypeId::GEOS_GEOMETRYCOLLECTION) {
-            traverse_polygons(cells, grid, gi);
+            traversePolygons(cells, grid, gi, exitOnBoundary);
         } else {
-            throw std::runtime_error("Unsupported geometry type");
+            throw util::GEOSException("Unsupported geometry type");
         }
     }
 }
 
+// Create a rectangular polygon from a set of points lying on the boundary
+// of a specified envelope. The provided points do not need to include the
+// corners of the envelope itself.
+static std::unique_ptr<Geometry>
+createRectangle(const geom::GeometryFactory& gfact, const Envelope& env, std::vector<CoordinateXY>& points)
+{
+    if (points.empty()) {
+        return gfact.toGeometry(&env);
+    } else {
+        auto perimeterDistanceCmp = [&env](const CoordinateXY& a, const CoordinateXY& b) {
+            return PerimeterDistance::isLessThan(env, a, b);
+        };
+
+        points.emplace_back(env.getMinX(), env.getMinY());
+        points.emplace_back(env.getMinX(), env.getMaxY());
+        points.emplace_back(env.getMaxX(), env.getMinY());
+        points.emplace_back(env.getMaxX(), env.getMaxY());
+
+        std::sort(points.begin(), points.end(), perimeterDistanceCmp);
+        points.push_back(points.front());
+        auto seq = std::make_unique<geom::CoordinateSequence>(0, false, false);
+        seq->reserve(points.size());
+        for (const auto& c : points) {
+            seq->add(c, false);
+        }
+
+        auto ring = gfact.createLinearRing(std::move(seq));
+        return gfact.createPolygon(std::move(ring));
+    }
+}
+
+// Get any points from adjacent cells that are also on the boundary of this cell.
+static std::vector<CoordinateXY>
+getExtraNodes(const Matrix<std::unique_ptr<Cell> > &cells, size_t i, size_t j) {
+    std::vector<CoordinateXY> points;
+
+    if (const Cell *above = cells(i - 1, j).get()) {
+        above->getEdgePoints(Side::BOTTOM, points);
+    }
+    if (const Cell *below = cells(i + 1, j).get()) {
+        below->getEdgePoints(Side::TOP, points);
+    }
+    if (const Cell *left = cells(i, j - 1).get()) {
+        left->getEdgePoints(Side::RIGHT, points);
+    }
+    if (const Cell *right = cells(i, j + 1).get()) {
+        right->getEdgePoints(Side::LEFT, points);
+    }
+
+    return points;
+}
 
 std::unique_ptr<Geometry>
 GridIntersection::subdividePolygon(const Grid<bounded_extent>& p_grid, const Geometry& g, bool includeExterior)
 {
-    util::ensureNoCurvedComponents(g);
+    util::ensureNoCurvedTypes(g);
 
     const geom::GeometryFactory& gfact = *g.getFactory();
 
-    Grid<infinite_extent> grid = make_infinite(p_grid, *g.getEnvelopeInternal());
-    Matrix<std::unique_ptr<Cell>> cells(grid.getNumRows(), grid.getNumCols());
+    const auto cropped_grid = p_grid.shrinkToFit(p_grid.getExtent().intersection(*g.getEnvelopeInternal()), false);
 
-    traverse_polygons(cells, grid, g);
+    geom::Envelope gridExtent = getDomain(cropped_grid.getExtent(), *g.getEnvelopeInternal());
 
-    const auto areas = collectAreas(cells, p_grid, g);
+    const Grid<infinite_extent> cell_grid = make_infinite(cropped_grid, gridExtent);
+    Matrix<std::unique_ptr<Cell>> cells(cell_grid.getNumRows(), cell_grid.getNumCols());
+
+    traversePolygons(cells, cell_grid, g, true);
+
+    const auto areas = collectAreas(cells, cropped_grid, g);
 
     std::vector<std::unique_ptr<Geometry>> geoms;
     std::vector<std::unique_ptr<Geometry>> edge_geoms;
@@ -529,23 +635,27 @@ GridIntersection::subdividePolygon(const Grid<bounded_extent>& p_grid, const Geo
             const bool col_edge = j == 0 || j == cells.getNumCols() - 1;
             const bool edge = row_edge || col_edge;
 
-            if (cells(i, j) != nullptr) {
+            const Cell* cell = cells(i, j).get();
+
+            if (cell != nullptr && cell->isDetermined()) {
+                // It is possible for the area to equal the cell area when the polygon is not the same as the
+                // cell area. (See GridIntersectionTest test #46). So, we only compare the area to
+                // fill_values<float>::INTERIOR for cells that have not been traversed.
                 if (edge) {
                     if (includeExterior) {
-                        edge_geoms.push_back(cells(i, j)->getCoveredPolygons(gfact));
+                        edge_geoms.push_back(cell->getCoveredPolygons(gfact));
                     }
-                } else if (areas(i - 1, j - 1) == fill_values<float>::INTERIOR) {
-                    // Cell is completely covered by polygon
-                    Envelope env = cells(i, j)->box();
-                    geoms.push_back(gfact.toGeometry(&env));
                 } else if (areas(i - 1, j - 1) != fill_values<float>::EXTERIOR) {
                     // Cell is partly covered by polygon
-                    geoms.push_back(cells(i, j)->getCoveredPolygons(gfact));
+                    geoms.push_back(cell->getCoveredPolygons(gfact));
                 }
             } else if (!edge && areas(i - 1, j - 1) == fill_values<float>::INTERIOR) {
                 // Cell is entirely covered by polygon
-                Envelope env = grid.getCellEnvelope(i, j);
-                geoms.push_back(gfact.toGeometry(&env));
+                // In order to have the outputs forms a properly noded coverage,
+                // we need to add nodes from adjacent polygons.
+                Envelope env = cell_grid.getCellEnvelope(i, j);
+                std::vector<CoordinateXY> points = getExtraNodes(cells, i, j);
+                geoms.push_back(createRectangle(gfact, env, points));
             }
         }
     }
@@ -553,6 +663,8 @@ GridIntersection::subdividePolygon(const Grid<bounded_extent>& p_grid, const Geo
     if (!edge_geoms.empty()) {
         auto edge_coll = gfact.createGeometryCollection(std::move(edge_geoms));
         geoms.push_back(overlayng::CoverageUnion::geomunion(edge_coll.get()));
+        // Polygon generated here may have extra nodes that do not match adjacent polygons not processed through
+        // subdividePolygon.
     }
 
     return gfact.createGeometryCollection(std::move(geoms));

@@ -53,6 +53,24 @@ SegmentString::print(std::ostream& os) const
     return os;
 }
 
+std::vector<SegmentString*>
+SegmentString::toRawPointerVector(const std::vector<std::unique_ptr<SegmentString>> & segStrings) {
+    std::vector<SegmentString*> ret(segStrings.size());
+    for (std::size_t i = 0; i < segStrings.size(); i++) {
+        ret[i] = segStrings[i].get();
+    }
+    return ret;
+}
+
+std::vector<SegmentString*>
+SegmentString::toRawPointerVector(const std::vector<std::unique_ptr<PathString>> & segStrings) {
+    std::vector<SegmentString*> ret(segStrings.size());
+    for (std::size_t i = 0; i < segStrings.size(); i++) {
+        ret[i] = detail::down_cast<SegmentString*>(segStrings[i].get());
+    }
+    return ret;
+}
+
 } // namespace geos.noding
 } // namespace geos
 

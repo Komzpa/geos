@@ -1,6 +1,8 @@
 #include <tut/tut.hpp>
 #include <tut/tut_macros.hpp>
 
+#include <geos/algorithm/CurveToLineParams.h>
+#include <geos/algorithm/LineToCurveParams.h>
 #include <geos/geom/CircularString.h>
 #include <geos/geom/CurvePolygon.h>
 #include <geos/geom/GeometryFactory.h>
@@ -8,6 +10,8 @@
 #include <geos/geom/IntersectionMatrix.h>
 #include <geos/io/WKTReader.h>
 #include <geos/util/UnsupportedOperationException.h>
+
+#include "utility.h"
 
 using geos::geom::CoordinateXY;
 
@@ -81,7 +85,7 @@ void object::test<2>()
     // Geometry type functions
     ensure_equals("getGeometryType", ms_->getGeometryType(), "MultiSurface");
     ensure_equals("getGeometryTypdId", ms_->getGeometryTypeId(), geos::geom::GEOS_MULTISURFACE);
-    ensure("isCollection", !ms_->isCollection());
+    ensure("isCollection", ms_->isCollection());
 
     // Geometry size functions
     ensure("isEmpty", !ms_->isEmpty());
@@ -118,6 +122,8 @@ template<>
 template<>
 void object::test<3>()
 {
+    set_test_name("operations");
+
     // Predicates
     ensure_THROW(ms_->contains(ms_.get()), geos::util::UnsupportedOperationException);
     ensure_THROW(ms_->coveredBy(ms_.get()), geos::util::UnsupportedOperationException);
@@ -137,15 +143,15 @@ void object::test<3>()
     ensure("equalsIdentical", ms_->equalsIdentical(cp2.get()));
 
     // Overlay
-    ensure_THROW(ms_->Union(), geos::util::UnsupportedOperationException);
-    ensure_THROW(ms_->Union(ms_.get()), geos::util::UnsupportedOperationException);
-    ensure_THROW(ms_->difference(ms_.get()), geos::util::UnsupportedOperationException);
-    ensure_THROW(ms_->intersection(ms_.get()), geos::util::UnsupportedOperationException);
-    ensure_THROW(ms_->symDifference(ms_.get()), geos::util::UnsupportedOperationException);
+    ensure_equals_geometry(ms_->Union().get(), static_cast<const Geometry*>(ms_.get()));
+    ensure_equals_geometry(ms_->Union(ms_.get()).get(), static_cast<const Geometry*>(ms_.get()));
+    ensure(ms_->difference(ms_.get())->isEmpty());
+    ensure_equals_geometry(ms_->intersection(ms_.get()).get(), static_cast<const Geometry*>(ms_.get()));
+    ensure(ms_->symDifference(ms_.get())->isEmpty());
 
     // Distance
-    ensure_THROW(ms_->distance(ms_.get()), geos::util::UnsupportedOperationException);
-    ensure_THROW(ms_->isWithinDistance(ms_.get(), 1), geos::util::UnsupportedOperationException);
+    ensure_equals(ms_->distance(ms_.get()), 0);
+    ensure(ms_->isWithinDistance(ms_.get(), 1));
 
     // Valid / Simple
     ensure_THROW(ms_->isSimple(), geos::util::UnsupportedOperationException);
@@ -155,7 +161,10 @@ void object::test<3>()
     ensure_THROW(ms_->convexHull(), geos::util::UnsupportedOperationException);
     ensure_THROW(ms_->buffer(1), geos::util::UnsupportedOperationException);
     ensure_THROW(ms_->getCentroid(), geos::util::UnsupportedOperationException);
-    ensure_THROW(ms_->getBoundary(), geos::util::UnsupportedOperationException);
+    {
+        auto expected_boundary = wktreader_.read("MULTICURVE ((0 0, 1 0, 1 1, 0 1, 0 0), CIRCULARSTRING (10 10, 11 11, 12 10, 11 9, 10 10))");
+        ensure_equals_exact_geometry(ms_->getBoundary().get(), expected_boundary.get(), 0);
+    }
 
     ensure("clone", ms_->equalsIdentical(ms_->clone().get()));
 
@@ -165,7 +174,31 @@ void object::test<3>()
     "MULTISURFACE (((0 0, 0 1, 1 1, 1 0, 0 0)), "
                   "CURVEPOLYGON (CIRCULARSTRING (10 10, 11 9, 12 10, 11 11, 10 10)))").get()));
     auto cc3 = ms_->reverse();
-    ensure_THROW(cc3->normalize(), geos::util::UnsupportedOperationException);
 }
+
+template<>
+template<>
+void object::test<4>()
+{
+    set_test_name("getLinearized()");
+
+    // check that we return MultiPolygon*
+    std::unique_ptr<geos::geom::MultiPolygon> mp_ = ms_->getLinearized(geos::algorithm::CurveToLineParams::stepSizeDegrees(4));
+
+    ensure_equals(mp_->getGeometryTypeId(), geos::geom::GEOS_MULTIPOLYGON);
+}
+
+template<>
+template<>
+void object::test<5>()
+{
+    set_test_name("getCurved()");
+
+    std::unique_ptr<geos::geom::GeometryCollection> curved = ms_->getCurved(geos::algorithm::LineToCurveParams());
+
+    ensure_equals_exact_geometry_xyzm(ms_.get(), curved.get(), 0);
+}
+
+
 
 }

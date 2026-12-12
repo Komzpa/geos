@@ -5,7 +5,6 @@
 // geos
 #include <geos_c.h>
 // std
-#include <memory>
 
 #include "capi_test_utils.h"
 
@@ -73,34 +72,59 @@ template<>
 template<>
 void object::test<4>()
 {
+    set_test_name("curved inputs");
+    useContext();
+
     input_ = fromWKT("CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (0 0, 1 1, 2 0), (2 0, 0 0)))");
     ensure(input_ != nullptr);
 
-    result_ = GEOSConstrainedDelaunayTriangulation(input_);
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
     ensure("curved geometry not supported", result_ == nullptr);
+
+    useCurveConversion();
+
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    ensure(result_);
+
+    ensure_equals(GEOSGeomTypeId_r(ctxt_, result_), GEOS_GEOMETRYCOLLECTION);
 }
 
 template<>
 template<>
 void object::test<5>()
 {
+    set_test_name("POLYGON ZM input");
+
+    input_ = fromWKT("POLYGON ZM ((0 0 4 3, 1 7 9 8, 6 2 6 2, 0 0 4 4))");
+    ensure(input_);
+
+    result_ = GEOSConstrainedDelaunayTriangulation(input_);
+    ensure(result_);
+
+    ensure(GEOSHasZ(result_));
+    ensure(!GEOSHasM(result_));
+}
+
+template<>
+template<>
+void object::test<6>()
+{
     set_test_name("interrupt constrained triangulation");
-    std::unique_ptr<GEOSContextHandle_HS, decltype(&GEOS_finish_r)> context(GEOS_init_r(), GEOS_finish_r);
-    ensure(context != nullptr);
+    useContext();
 
     geom1_ = fromWKT("POINT (0 0)");
-    input_ = GEOSBuffer_r(context.get(), geom1_, 1, 1024);
+    input_ = GEOSBuffer_r(ctxt_, geom1_, 1, 1024);
     ensure(input_);
 
     int checks = 0;
-    GEOSContext_setInterruptCallback_r(context.get(), [](void* data) {
+    GEOSContext_setInterruptCallback_r(ctxt_, [](void* data) {
         return static_cast<int>(++*static_cast<int*>(data) >= 2);
     }, &checks);
-    result_ = GEOSConstrainedDelaunayTriangulation_r(context.get(), input_);
-    GEOSContext_setInterruptCallback_r(context.get(), nullptr, nullptr);
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    GEOSContext_setInterruptCallback_r(ctxt_, nullptr, nullptr);
     ensure("triangulation was not interrupted", result_ == nullptr);
 
-    result_ = GEOSConstrainedDelaunayTriangulation_r(context.get(), input_);
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
     ensure(result_);
 }
 

@@ -41,6 +41,7 @@ class Coordinate;
 class CircularString;
 class CompoundCurve;
 class CoordinateSequence;
+class Curve;
 class Envelope;
 class Geometry;
 class GeometryCollection;
@@ -192,10 +193,17 @@ public:
             std::vector<std::unique_ptr<LineString>> && fromLines) const;
 
     std::unique_ptr<MultiLineString> createMultiLineString(
+            std::vector<std::unique_ptr<Curve>> && fromLines) const;
+
+    std::unique_ptr<MultiLineString> createMultiLineString(
             std::vector<std::unique_ptr<Geometry>> && fromLines) const;
 
     /// Construct an EMPTY MultiCurve
     std::unique_ptr<MultiCurve> createMultiCurve() const;
+
+    /// Construct a MultiCurve with a deep-copy of given arguments
+    std::unique_ptr<MultiCurve> createMultiCurve(
+        const std::vector<const Geometry*>& from) const;
 
     /// Construct a MultiCurve taking ownership of given arguments
     std::unique_ptr<MultiCurve> createMultiCurve(
@@ -221,6 +229,10 @@ public:
     /// Construct an EMPTY MultiSurface
     std::unique_ptr<MultiSurface> createMultiSurface() const;
 
+    /// Construct a MultiSurface with a deep-copy of given arguments
+    std::unique_ptr<MultiSurface> createMultiSurface(
+        const std::vector<const Geometry*>& from) const;
+
     /// Construct a MultiSurface taking ownership of given arguments
     std::unique_ptr<MultiSurface> createMultiSurface(
             std::vector<std::unique_ptr<Geometry>> && from) const;
@@ -235,6 +247,9 @@ public:
     /// Construct a LinearRing taking ownership of given arguments
     std::unique_ptr<LinearRing> createLinearRing(
         std::unique_ptr<CoordinateSequence> && newCoords) const;
+
+    std::unique_ptr<LinearRing> createLinearRing(
+        const std::shared_ptr<const CoordinateSequence>& newCoords) const;
 
     /// Construct a LinearRing with a deep-copy of given arguments
     std::unique_ptr<LinearRing> createLinearRing(
@@ -297,6 +312,15 @@ public:
     std::unique_ptr<CurvePolygon> createCurvePolygon(std::unique_ptr<Curve>&& shell,
                                                      std::vector<std::unique_ptr<Curve>> && holes) const;
 
+
+    /// Construct a Surface, taking ownership of given arguments
+    /// If arguments are LinearRings, a Polygon will be returned.
+    /// Otherwise, a CurvePolygon will be returned.
+    std::unique_ptr<Surface> createSurface(std::unique_ptr<Curve>&& shell) const;
+
+    std::unique_ptr<Surface> createSurface(std::unique_ptr<Curve>&& shell,
+                                           std::vector<std::unique_ptr<Curve>> && holes) const;
+
     /// Construct an EMPTY LineString
     std::unique_ptr<LineString> createLineString(std::size_t coordinateDimension = 2) const;
     std::unique_ptr<LineString> createLineString(bool hasZ, bool hasM) const;
@@ -312,6 +336,10 @@ public:
     std::unique_ptr<LineString> createLineString(
         const CoordinateSequence& coordinates) const;
 
+    /// Construct a LineString with a reference to shared coordinates
+    std::unique_ptr<LineString> createLineString(
+        const std::shared_ptr<const CoordinateSequence>&) const;
+
     /// Construct an EMPTY CircularString
     std::unique_ptr<CircularString> createCircularString(bool hasZ, bool hasM) const;
 
@@ -321,6 +349,10 @@ public:
     /// Construct a CircularString taking ownership of given argument
     std::unique_ptr<CircularString> createCircularString(
         std::unique_ptr<CoordinateSequence> && coordinates) const;
+
+    /// Construct a CircularStrign with a reference to shared coordinates
+    std::unique_ptr<CircularString> createCircularString(
+        const std::shared_ptr<const CoordinateSequence>& coordinates) const;
 
     /// Construct a CircularString with a deep-copy of given argument
     std::unique_ptr<CircularString> createCircularString(
@@ -388,6 +420,8 @@ public:
 
     std::unique_ptr<Geometry> buildGeometry(std::vector<std::unique_ptr<Polygon>> && geoms) const;
 
+    std::unique_ptr<Geometry> buildGeometry(std::vector<std::unique_ptr<Curve>> && geoms) const;
+
     /// See buildGeometry(std::vector<Geometry *>&) for semantics
     //
     /// Will clone the geometries accessible through the iterator.
@@ -400,54 +434,7 @@ public:
     std::unique_ptr<Geometry>
     buildGeometry(T from, T toofar) const
     {
-        bool isHeterogeneous = false;
-        std::size_t count = 0;
-        int geomClass = -1;
-        for(T i = from; i != toofar; ++i) {
-            ++count;
-            const Geometry* g = *i;
-            if(geomClass < 0) {
-                geomClass = g->getSortIndex();
-            }
-            else if(geomClass != g->getSortIndex()) {
-                isHeterogeneous = true;
-            }
-        }
-
-        // for the empty geometry, return an empty GeometryCollection
-        if(count == 0) {
-            return std::unique_ptr<Geometry>(createGeometryCollection());
-        }
-
-        // for the single geometry, return a clone
-        if(count == 1) {
-            return (*from)->clone();
-        }
-
-        // Now we know it is a collection
-
-        // FIXME:
-        // Until we tweak all the createMulti* interfaces
-        // to support taking iterators we'll have to build
-        // a custom vector here.
-        std::vector<std::unique_ptr<Geometry>> fromGeoms;
-        for(T i = from; i != toofar; ++i) {
-            fromGeoms.push_back((*i)->clone());
-        }
-
-        // for an heterogeneous ...
-        if(isHeterogeneous) {
-            return createGeometryCollection(std::move(fromGeoms));
-        }
-
-        // At this point we know the collection is not hetereogenous.
-        switch((*from)->getDimension()) {
-            case Dimension::A: return createMultiPolygon(std::move(fromGeoms));
-            case Dimension::L: return createMultiLineString(std::move(fromGeoms));
-            case Dimension::P: return createMultiPoint(std::move(fromGeoms));
-            default:
-                throw geos::util::IllegalArgumentException(std::string("Invalid geometry type."));
-        }
+        return buildGeometry(std::vector<const Geometry*>(from, toofar));
     }
 
     /** \brief

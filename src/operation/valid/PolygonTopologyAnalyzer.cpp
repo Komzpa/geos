@@ -43,7 +43,7 @@ namespace valid {     // geos.operation.valid
 PolygonTopologyAnalyzer::PolygonTopologyAnalyzer(const Geometry* geom, bool p_isInvertedRingValid)
     : isInvertedRingValid(p_isInvertedRingValid)
     , segInt(p_isInvertedRingValid)
-    , disconnectionPt(Coordinate::getNull())
+    , disconnectionPt(CoordinateXY::getNull())
 {
     if (geom->isEmpty()){
         return;
@@ -54,7 +54,7 @@ PolygonTopologyAnalyzer::PolygonTopologyAnalyzer(const Geometry* geom, bool p_is
     // Code copied in from analyzeIntersections()
     noding::MCIndexNoder noder;
     noder.setSegmentIntersector(&segInt);
-    noder.computeNodes(&segStrings);
+    noder.computeNodes(segStrings);
     if (segInt.hasDoubleTouch()) {
         disconnectionPt = segInt.getDoubleTouchLocation();
     }
@@ -68,7 +68,7 @@ PolygonTopologyAnalyzer::findSelfIntersection(const LinearRing* ring)
     PolygonTopologyAnalyzer ata(ring, false);
     if (ata.hasInvalidIntersection())
         return ata.getInvalidLocation();
-    return Coordinate::getNull();
+    return CoordinateXY::getNull();
 }
 
 /* public static */
@@ -178,7 +178,6 @@ std::size_t
 PolygonTopologyAnalyzer::intersectingSegIndex(const CoordinateSequence* ringPts,
     const CoordinateXY* pt)
 {
-    algorithm::LineIntersector li;
     for (std::size_t i = 0; i < ringPts->size() - 1; i++) {
       if ( algorithm::PointLocation::isOnSegment(*pt, ringPts->getAt<CoordinateXY>(i), ringPts->getAt<CoordinateXY>(i+1)) ) {
         //-- check if pt is the start point of the next segment
@@ -320,15 +319,14 @@ PolygonTopologyAnalyzer::createSegString(const LinearRing* ring, const PolygonRi
     // Let the input LinearRing retain ownership of the
     // CoordinateSequence, and pass it directly into the BasicSegmentString
     // constructor.
-    CoordinateSequence* pts = const_cast<CoordinateSequence*>(ring->getCoordinatesRO());
+    std::shared_ptr<const CoordinateSequence> pts = ring->getSharedCoordinates();
 
     // Repeated points must be removed for accurate intersection detection
-    // So, in this case we create a de-duped copy of the CoordinateSequence
-    // and manage the lifecycle locally. This we pass on to the SegmentString
+    // So, in this case we create a de-duped copy of the CoordinateSequence.
+    // This we pass on to the SegmentString.
     if (pts->hasRepeatedPoints()) {
-        std::unique_ptr<CoordinateSequence> newPts = RepeatedPointRemover::removeRepeatedPoints(pts);
-        pts = newPts.get();
-        coordSeqStore.emplace_back(newPts.release());
+        std::unique_ptr<CoordinateSequence> newPts = RepeatedPointRemover::removeRepeatedPoints(pts.get());
+        pts = std::move(newPts);
     }
 
     // Allocate the BasicSegmentString in the store and return a

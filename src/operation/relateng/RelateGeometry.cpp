@@ -238,17 +238,45 @@ RelateGeometry::locateWithDim(const CoordinateXY* pt)
 bool
 RelateGeometry::isSelfNodingRequired() const
 {
-    GeometryTypeId typeId = geom->getGeometryTypeId();
-    if (typeId == GEOS_POINT
-        || typeId == GEOS_MULTIPOINT
-        || typeId == GEOS_POLYGON
-        || typeId == GEOS_MULTIPOLYGON)
-    {
-         return false;
-     }
-    //-- a GC with a single polygon does not need noding
-    if (hasAreas && geom->getNumGeometries() == 1)
+    // Geometries with only points do not need noding
+    if (!hasEdges()) {
         return false;
+    }
+
+    // https://github.com/libgeos/geos/issues/1558
+    if (isSinglePolygonNoHoles(geom)) {
+        return false;
+    }
+
+    return true;
+}
+
+/* private static */
+bool
+RelateGeometry::isSinglePolygonNoHoles(const Geometry* geom)
+{
+    if (!geom->isDimensionStrict(Dimension::A)) {
+        return false;
+    }
+
+    const auto ngeom = geom->getNumGeometries();
+    if (ngeom > 1) {
+        return false;
+    }
+
+    if (ngeom == 0) {
+        return true;
+    }
+
+    if (geom->getGeometryN(0)->isCollection()) {
+        return isSinglePolygonNoHoles(geom->getGeometryN(0));
+    }
+
+    const Surface* surf = detail::down_cast<const Surface*>(geom->getGeometryN(0));
+    if (surf->getNumInteriorRing() > 0) {
+        return false;
+    }
+
     return true;
 }
 
@@ -338,7 +366,7 @@ RelateGeometry::extractSegmentStrings(bool isA, const Envelope* env)
     // so check and reuse them if possible
     if (isA && isPrepared() && env == nullptr) {
         if (segStringPermStore.empty()) {
-            extractSegmentStrings(isA, env, geom, segStrings, segStringPermStore);
+            extractSegmentStrings(isA, env, geom, 0, segStrings, segStringPermStore);
         }
         else {
             for (auto& ss : segStringPermStore) {
@@ -351,16 +379,17 @@ RelateGeometry::extractSegmentStrings(bool isA, const Envelope* env)
     // using an envelope filter.
     else {
         segStringTempStore.clear();
-        extractSegmentStrings(isA, env, geom, segStrings, segStringTempStore);
+        extractSegmentStrings(isA, env, geom, 0, segStrings, segStringTempStore);
     }
     return segStrings;
 }
 
 
 /* private */
-void
+int
 RelateGeometry::extractSegmentStrings(bool isA,
     const Envelope* env, const Geometry* p_geom,
+    int elementId,
     std::vector<const SegmentString*>& segStrings,
     std::vector<std::unique_ptr<const RelateSegmentString>>& segStore)
 {
@@ -374,12 +403,15 @@ RelateGeometry::extractSegmentStrings(bool isA,
         const Geometry* g = p_geom->getGeometryN(i);
         // if (g->getGeometryTypeId() == GEOS_GEOMETRYCOLLECTION) {
         if (g->isCollection()) {
-            extractSegmentStrings(isA, env, g, segStrings, segStore);
+            elementId = extractSegmentStrings(isA, env, g, elementId, segStrings, segStore);
         }
         else {
-            extractSegmentStringsFromAtomic(isA, g, parentPolygonal, env, segStrings, segStore);
+            elementId++;
+            extractSegmentStringsFromAtomic(isA, g, parentPolygonal, env, elementId, segStrings, segStore);
         }
     }
+
+    return elementId;
 }
 
 
@@ -387,7 +419,7 @@ RelateGeometry::extractSegmentStrings(bool isA,
 void
 RelateGeometry::extractSegmentStringsFromAtomic(bool isA,
     const Geometry* p_geom, const MultiPolygon* parentPolygonal,
-    const Envelope* env,
+    const Envelope* env, int elementId,
     std::vector<const SegmentString*>& segStrings,
     std::vector<std::unique_ptr<const RelateSegmentString>>& segStore)
 {
@@ -398,29 +430,23 @@ RelateGeometry::extractSegmentStringsFromAtomic(bool isA,
     if (! doExtract)
         return;
 
-    elementId++;
     if (p_geom->getGeometryTypeId() == GEOS_LINESTRING ||
         p_geom->getGeometryTypeId() == GEOS_LINEARRING) {
         const LineString* line = static_cast<const LineString*>(p_geom);
         /*
          * Condition the input Coordinate sequence so that it has no repeated points.
-         * This requires taking a copy which removeRepeated does behind the scenes and stores in csStore.
          */
-        const CoordinateSequence* cs = removeRepeated(line->getCoordinatesRO());
+        std::shared_ptr<const CoordinateSequence> cs = removeRepeated(line->getSharedCoordinates());
         auto ss = RelateSegmentString::createLine(cs, isA, elementId, this);
         segStore.emplace_back(ss);
         segStrings.push_back(ss);
     }
     else if (p_geom->getGeometryTypeId() == GEOS_POLYGON) {
         const Polygon* poly = static_cast<const Polygon*>(p_geom);
-        const Geometry* parentPoly;
-        if (parentPolygonal != nullptr)
-            parentPoly = static_cast<const Geometry*>(parentPolygonal);
-        else
-            parentPoly = static_cast<const Geometry*>(poly);
-        extractRingToSegmentString(isA, poly->getExteriorRing(), 0, env, parentPoly, segStrings, segStore);
+        const Geometry* parentPoly = parentPolygonal ? parentPolygonal : p_geom;
+        extractRingToSegmentString(isA, poly->getExteriorRing(), 0, env, parentPoly, elementId, segStrings, segStore);
         for (uint32_t i = 0; i < poly->getNumInteriorRing(); i++) {
-            extractRingToSegmentString(isA, poly->getInteriorRingN(i), static_cast<int>(i+1), env, parentPoly, segStrings, segStore);
+            extractRingToSegmentString(isA, poly->getInteriorRingN(i), static_cast<int>(i+1), env, parentPoly, elementId, segStrings, segStore);
         }
     }
 }
@@ -430,7 +456,7 @@ RelateGeometry::extractSegmentStringsFromAtomic(bool isA,
 void
 RelateGeometry::extractRingToSegmentString(bool isA,
     const LinearRing* ring, int ringId, const Envelope* env,
-    const Geometry* parentPoly,
+    const Geometry* parentPoly, int elementId,
     std::vector<const SegmentString*>& segStrings,
     std::vector<std::unique_ptr<const RelateSegmentString>>& segStore)
 {
@@ -441,11 +467,11 @@ RelateGeometry::extractRingToSegmentString(bool isA,
 
     /*
      * Condition the input Coordinate sequence so that it has no repeated points
-     * and is oriented in a deterministic way. This requires taking a copy which
-     * orientAndRemoveRepeated does behind the scenes and stores in csStore.
+     * and is oriented in a deterministic way. This may require taking a copy which
+     * orientAndRemoveRepeated does behind the scenes.
      */
     bool requireCW = (ringId == 0);
-    const CoordinateSequence* cs = orientAndRemoveRepeated(ring->getCoordinatesRO(), requireCW);
+    std::shared_ptr<const CoordinateSequence> cs = orientAndRemoveRepeated(ring->getSharedCoordinates(), requireCW);
     auto ss = RelateSegmentString::createRing(cs, isA, elementId, ringId, parentPoly, this);
     segStore.emplace_back(ss);
     segStrings.push_back(ss);
@@ -471,10 +497,10 @@ operator<<(std::ostream& os, const RelateGeometry& rg)
 
 
 /* private */
-const CoordinateSequence *
-RelateGeometry::orientAndRemoveRepeated(const CoordinateSequence *seq, bool orientCW)
+std::shared_ptr<const CoordinateSequence>
+RelateGeometry::orientAndRemoveRepeated(const std::shared_ptr<const CoordinateSequence>& seq, bool orientCW)
 {
-    bool isFlipped = (orientCW == Orientation::isCCW(seq));
+    bool isFlipped = (orientCW == Orientation::isCCW(seq.get()));
     bool hasRepeated = seq->hasRepeatedPoints();
     /* Already conditioned */
     if (!isFlipped && !hasRepeated) {
@@ -482,36 +508,29 @@ RelateGeometry::orientAndRemoveRepeated(const CoordinateSequence *seq, bool orie
     }
 
     if (hasRepeated) {
-        auto deduped = RepeatedPointRemover::removeRepeatedPoints(seq);
+        auto deduped = RepeatedPointRemover::removeRepeatedPoints(seq.get());
         if (isFlipped)
             deduped->reverse();
-        CoordinateSequence* cs = deduped.release();
-        csStore.emplace_back(cs);
-        return cs;
+        return deduped;
     }
 
     if (isFlipped) {
         auto reversed = seq->clone();
         reversed->reverse();
-        CoordinateSequence* cs = reversed.release();
-        csStore.emplace_back(cs);
-        return cs;
+        return reversed;
     }
 
     return seq;
 }
 
 /* private */
-const CoordinateSequence *
-RelateGeometry::removeRepeated(const CoordinateSequence *seq)
+std::shared_ptr<const CoordinateSequence>
+RelateGeometry::removeRepeated(const std::shared_ptr<const CoordinateSequence>& seq)
 {
     bool hasRepeated = seq->hasRepeatedPoints();
     if (!hasRepeated)
         return seq;
-    auto deduped = RepeatedPointRemover::removeRepeatedPoints(seq);
-    CoordinateSequence* cs = deduped.release();
-    csStore.emplace_back(cs);
-    return cs;
+    return RepeatedPointRemover::removeRepeatedPoints(seq.get());
 }
 
 

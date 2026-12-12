@@ -59,8 +59,8 @@ CoverageEdge::createLines(
 {
     std::vector<std::unique_ptr<LineString>> lines;
     for (const CoverageEdge* edge : edges) {
-        auto cs = edge->getCoordinates()->clone();
-        auto ls = geomFactory->createLineString(std::move(cs));
+        const auto& cs = edge->getCoordinates();
+        auto ls = geomFactory->createLineString(cs);
         lines.push_back(std::move(ls));
     }
     return geomFactory->createMultiLineString(std::move(lines));
@@ -68,10 +68,10 @@ CoverageEdge::createLines(
 
 /* public */
 std::unique_ptr<LineString>
-CoverageEdge::toLineString(const GeometryFactory* geomFactory)
+CoverageEdge::toLineString(const GeometryFactory* geomFactory) const
 {
-    const CoordinateSequence* cs = getCoordinates();
-    return geomFactory->createLineString(cs->clone());
+    const auto& cs = getCoordinates();
+    return geomFactory->createLineString(cs);
 }
 
 /* private static */
@@ -79,13 +79,19 @@ std::unique_ptr<CoordinateSequence>
 CoverageEdge::extractEdgePoints(const CoordinateSequence& ring,
     std::size_t start, std::size_t end)
 {
-    auto pts = detail::make_unique<CoordinateSequence>();
     std::size_t size = start < end
                   ? end - start + 1
                   : ring.getSize() - start + end;
+
+    // Create CoordinateSequence with the same dimensions as the input ring
+    auto pts = detail::make_unique<CoordinateSequence>(size, ring.hasZ(), ring.hasM());
+
     std::size_t iring = start;
     for (std::size_t i = 0; i < size; i++) {
-        pts->add(ring.getAt(iring));
+        // Use applyAt to correctly add coordinates while preserving dimension
+        ring.applyAt(iring, [&pts, &i](const auto& c){
+            pts->setAt(c, i);
+        });
         iring += 1;
         if (iring >= ring.getSize())
             iring = 1;

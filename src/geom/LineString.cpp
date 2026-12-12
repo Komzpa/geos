@@ -19,8 +19,13 @@
  **********************************************************************/
 
 #include <geos/util/IllegalArgumentException.h>
+#include <geos/algorithm/CircularArcs.h>
+#include <geos/algorithm/LineToCurveConverter.h>
 #include <geos/algorithm/Length.h>
 #include <geos/algorithm/Orientation.h>
+#include <geos/geom/CircularArc.h>
+#include <geos/geom/CircularString.h>
+#include <geos/geom/CompoundCurve.h>
 #include <geos/geom/Coordinate.h>
 #include <geos/geom/CoordinateSequence.h>
 #include <geos/geom/CoordinateSequenceFilter.h>
@@ -34,6 +39,7 @@
 #include <geos/geom/MultiPoint.h> // for getBoundary
 #include <geos/geom/Envelope.h>
 #include <geos/operation/BoundaryOp.h>
+#include <geos/util/IllegalArgumentException.h>
 #include <geos/util.h>
 
 #include <algorithm>
@@ -52,6 +58,15 @@ LineString::~LineString(){}
 LineString::LineString(const LineString& ls)
     : SimpleCurve(ls)
 {
+}
+
+/*public*/
+LineString::LineString(const std::shared_ptr<const CoordinateSequence> & newCoords,
+                       const GeometryFactory& factory)
+    :
+    SimpleCurve(newCoords, true, factory)
+{
+    validateConstruction();
 }
 
 /*public*/
@@ -88,10 +103,21 @@ LineString::validateConstruction()
     }
 
     if(points->size() == 1) {
-        throw util::IllegalArgumentException("point array must contain 0 or >1 elements\n");
+        throw geos::util::IllegalArgumentException("point array must contain 0 or >1 elements\n");
     }
 }
 
+Curve*
+LineString::getCurvedImpl(const algorithm::LineToCurveParams& params) const
+{
+    return getCurved(params).release();
+}
+
+std::unique_ptr<Curve>
+LineString::getCurved(const algorithm::LineToCurveParams& params) const
+{
+    return LineToCurveConverter::getCurved(*this, params);
+}
 
 std::string
 LineString::getGeometryType() const
@@ -112,6 +138,57 @@ LineString::getGeometryTypeId() const
 {
     return GEOS_LINESTRING;
 }
+
+void
+LineString::normalize()
+{
+    if (isEmpty()) return;
+    assert(points.get());
+    if (isClosed()) {
+        normalizeClosed();
+        return;
+    }
+
+    if (points->front<CoordinateXY>().compareTo( points->back<CoordinateXY>()) == 1) {
+        if (points.use_count() > 1) {
+            points = points->clone();
+        }
+        const_cast<CoordinateSequence*>(points.get())->reverse();
+    }
+}
+
+/*private*/
+void
+LineString::normalizeClosed()
+{
+    if (isEmpty()) {
+        return;
+    }
+
+    const auto& ringCoords = getCoordinatesRO();
+    std::size_t minIndex = ringCoords->minCoordinateIndex();
+
+    const bool isCCW = ringCoords->size() >= 4 && Orientation::isCCW(ringCoords);
+
+    if (minIndex == 0 && !isCCW) {
+        // already normalized
+        return;
+    }
+
+    auto coords = std::make_shared<CoordinateSequence>(0u, ringCoords->hasZ(), ringCoords->hasM());
+    coords->reserve(ringCoords->size());
+    // exclude last point (repeated)
+    coords->add(*ringCoords, 0, ringCoords->size() - 2);
+    coords->scroll(minIndex);
+    coords->closeRing(true);
+
+    if (isCCW) {
+        coords->reverse();
+    }
+
+    points = coords;
+}
+
 
 } // namespace geos::geom
 } // namespace geos

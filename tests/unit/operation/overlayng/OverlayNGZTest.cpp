@@ -129,11 +129,13 @@ template<>
 template<>
 void object::test<5> ()
 {
+  set_test_name("testLineOverlapUnion");
+
   checkUnion("LINESTRING (0 0 0, 10 10 10)", "LINESTRING (5 5 990, 15 15 999)",
-      "MULTILINESTRING Z((0 0 0, 5 5 990), (5 5 990, 10 10 10), (10 10 10, 15 15 999))");
+      "LINESTRING Z(0 0 0, 5 5 990, 10 10 10, 15 15 999)");
 
   checkUnion("LINESTRING M (0 0 0, 10 10 10)", "LINESTRING M (5 5 990, 15 15 999)",
-      "MULTILINESTRING M((0 0 0, 5 5 990), (5 5 990, 10 10 10), (10 10 10, 15 15 999))");
+      "LINESTRING M(0 0 0, 5 5 990, 10 10 10, 15 15 999)");
 }
 
 // testLineLineXYDifferenceLineInterpolated
@@ -292,6 +294,50 @@ void object::test<19>()
     checkIntersection("POINT M (5 5 99)",
                       "POLYGON ((0 0, 5 0, 5 5, 0 0))",
                       "POINT M (5 5 99)");
+}
+
+template<>
+template<>
+void object::test<20>()
+{
+    set_test_name("LINESTRING / LINESTRING ZM intersection");
+
+    checkIntersection("LINESTRING (0 0, 1 0)",
+        "LINESTRING ZM (0 0 2 9, 1 0 5 7)",
+        "LINESTRING ZM (0 0 2 9, 1 0 5 7)");
+}
+
+template<>
+template<>
+void object::test<21>()
+{
+    set_test_name("LINESTRING M / LINESTRING Z intersection");
+
+    checkIntersection("LINESTRING M (0 0 9, 1 0 7)",
+        "LINESTRING Z (1 0 5, 0 0 2)",
+        "LINESTRING ZM (0 0 2 9, 1 0 5 7)");
+}
+
+template<>
+template<>
+void object::test<22> ()
+{
+    set_test_name("POLYGON XYM / POLYGON XYM intersection");
+
+    checkIntersection("POLYGON M ((4 12 6, 2 6 7, 7 6 8, 11 4 9, 15 15 10, 4 12 6))", "POLYGON M ((1 9 1, 9 9 2, 9 1 3, 1 1 4, 1 9 1))",
+        "POLYGON M ((2 6 7, 3 9 3.875, 9 9 2, 9 5 5.5, 7 6 8, 2 6 7))");
+}
+
+template<>
+template<>
+void object::test<23> ()
+{
+    set_test_name("LINESTRING XYM / LINESTRING XYM intersection");
+
+    // inputs need > 20 vertices to activate LineLimiter
+    checkIntersection("LINESTRING M (4 12 6,3.5 10.5 6.2,3 9 6.5,2.5 7.5 6.8,2 6 7,3.7 6 7.3,5.3 6 7.7,7 6 8,8.3 5.3 8.3,9.7 4.7 8.7,11 4 9,11.7 5.8 9.2,12.3 7.7 9.3,13 9.5 9.5,13.7 11.3 9.7,14.3 13.2 9.8,15 15 10,13.2 14.5 9.3,11.3 14 8.7,9.5 13.5 8,7.7 13 7.3,5.8 12.5 6.7,4 12 6)",
+        "LINESTRING M (1 9 1,2.3 9 1.2,3.7 9 1.3,5 9 1.5,6.3 9 1.7,7.7 9 1.8,9 9 2,9 7.7 2.2,9 6.3 2.3,9 5 2.5,9 3.7 2.7,9 2.3 2.8,9 1 3,7.7 1 3.2,6.3 1 3.3,5 1 3.5,3.7 1 3.7,2.3 1 3.8,1 1 4,1 2.3 3.5,1 3.7 3,1 5 2.5,1 6.3 2,1 7.7 1.5,1 9 1)",
+        "MULTIPOINT M ((3 9 6.5), (9 5 2.5))");
 }
 
 } // namespace tut

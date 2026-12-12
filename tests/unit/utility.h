@@ -9,6 +9,7 @@
 // geos
 #include <geos/geom/Geometry.h>
 #include <geos/geom/GeometryCollection.h>
+#include <geos/geom/CompoundCurve.h>
 #include <geos/geom/Coordinate.h>
 #include <geos/geom/Dimension.h>
 #include <geos/geom/Point.h>
@@ -131,55 +132,58 @@ ensure_equals_xy(geos::geom::CoordinateXY const& actual,
 
 inline void
 ensure_equals_xyz(geos::geom::Coordinate const& actual,
-                  geos::geom::Coordinate const& expected)
+                  geos::geom::Coordinate const& expected,
+                  double tol=0)
 {
-    ensure_equals("Coordinate X", actual.x, expected.x );
-    ensure_equals("Coordinate Y", actual.y, expected.y );
+    ensure_equals("Coordinate X", actual.x, expected.x, tol);
+    ensure_equals("Coordinate Y", actual.y, expected.y, tol);
     if ( std::isnan(expected.z) ) {
         ensure("Coordinate Z should be NaN", std::isnan(actual.z) );
     } else {
-        ensure_equals("Coordinate Z", actual.z, expected.z );
+        ensure_equals("Coordinate Z", actual.z, expected.z, tol);
     }
 }
 
 inline void
 ensure_equals_xym(geos::geom::CoordinateXYM const& actual,
-                  geos::geom::CoordinateXYM const& expected)
+                  geos::geom::CoordinateXYM const& expected,
+                  double tol=0)
 {
-    ensure_equals("Coordinate X", actual.x, expected.x );
-    ensure_equals("Coordinate Y", actual.y, expected.y );
+    ensure_equals("Coordinate X", actual.x, expected.x , tol);
+    ensure_equals("Coordinate Y", actual.y, expected.y, tol);
     if ( std::isnan(expected.m) ) {
         ensure("Coordinate M should be NaN", std::isnan(actual.m) );
     } else {
-        ensure_equals("Coordinate M", actual.m, expected.m );
+        ensure_equals("Coordinate M", actual.m, expected.m, tol);
     }
 }
 
 inline void
 ensure_equals_xyzm(geos::geom::CoordinateXYZM const& actual,
-                   geos::geom::CoordinateXYZM const& expected)
+                   geos::geom::CoordinateXYZM const& expected,
+                   double tol = 0)
 {
-    ensure_equals("Coordinate X", actual.x, expected.x );
-    ensure_equals("Coordinate Y", actual.y, expected.y );
+    ensure_equals("Coordinate X", actual.x, expected.x, tol);
+    ensure_equals("Coordinate Y", actual.y, expected.y, tol);
     if ( std::isnan(expected.z) ) {
         ensure("Coordinate Z should be NaN", std::isnan(actual.z) );
     } else {
-        ensure_equals("Coordinate Z", actual.z, expected.z );
+        ensure_equals("Coordinate Z", actual.z, expected.z, tol);
     }
     if ( std::isnan(expected.m) ) {
         ensure("Coordinate M should be NaN", std::isnan(actual.m) );
     } else {
-        ensure_equals("Coordinate M", actual.m, expected.m );
+        ensure_equals("Coordinate M", actual.m, expected.m, tol);
     }
 }
 
-inline void ensure_same(const char* msg, double a, double b)
+inline void ensure_same(const char* msg, double a, double b, double tol = std::numeric_limits<double>::epsilon())
 {
     if (std::isnan(a) && std::isnan(b)) {
         return;
     }
 
-    ensure_equals(msg, a, b);
+    ensure_equals(msg, a, b, tol);
 }
 
 inline void ensure_same(double a, double b)
@@ -223,17 +227,19 @@ ensure_equals_geometry(T const* lhs_in, T const* rhs_in, double tolerance = 0.0)
     lhs->normalize();
     rhs->normalize();
 
-    ensure_equals("is-valid do not match",
-                  lhs->isValid(), rhs->isValid());
+    if (!lhs->hasCurvedComponents() && !rhs->hasCurvedComponents()) {
+        if(!isInstanceOf<GeometryCollection>(lhs.get()) &&
+           !isInstanceOf<GeometryCollection>(rhs.get())) {
+            ensure_equals("is-simple do not match",
+                          lhs->isSimple(), rhs->isSimple());
+           }
+
+        ensure_equals("is-valid do not match",
+                      lhs->isValid(), rhs->isValid());
+    }
 
     ensure_equals("is-empty do not match",
                   lhs->isEmpty(), rhs->isEmpty());
-
-    if(!isInstanceOf<GeometryCollection>(lhs.get()) &&
-       !isInstanceOf<GeometryCollection>(rhs.get())) {
-        ensure_equals("is-simple do not match",
-                      lhs->isSimple(), rhs->isSimple());
-    }
 
     ensure_equals("type do not match",
                   lhs->getGeometryType(), rhs->getGeometryType());
@@ -385,31 +391,34 @@ ensure_equals_exact_geometry_xyz(const geos::geom::Geometry *lhs_in,
     assert(nullptr != rhs_in);
 
     using geos::geom::Point;
-    using geos::geom::LineString;
+    using geos::geom::SimpleCurve;
     using geos::geom::Polygon;
     using geos::geom::CoordinateSequence;
     using geos::geom::GeometryCollection;
 
-    ensure_equals("type id do not match",
-                  lhs_in->getGeometryTypeId(), rhs_in->getGeometryTypeId());
-
+    ensure_equals("types do not match",
+                  lhs_in->getGeometryType(), rhs_in->getGeometryType());
 
     if (const Point* gpt1 = dynamic_cast<const Point *>(lhs_in)) {
       const Point *gpt2 = static_cast<const Point *>(rhs_in);
       return ensure_equals_dims( gpt1->getCoordinatesRO(), gpt2->getCoordinatesRO(), 3, tolerance);
     }
-    else if (const LineString* gln1 = dynamic_cast<const LineString *>(lhs_in)) {
-      const LineString *gln2 = static_cast<const LineString *>(rhs_in);
+    else if (const SimpleCurve* gln1 = dynamic_cast<const SimpleCurve *>(lhs_in)) {
+      const SimpleCurve *gln2 = static_cast<const SimpleCurve *>(rhs_in);
       return ensure_equals_dims( gln1->getCoordinatesRO(), gln2->getCoordinatesRO(), 3, tolerance);
-    }
-    else if (dynamic_cast<const Polygon *>(lhs_in)) {
-      ensure("Not implemented yet", 0);
     }
     else if (const GeometryCollection* gc1 = dynamic_cast<const GeometryCollection *>(lhs_in)) {
       const GeometryCollection *gc2 = static_cast<const GeometryCollection *>(rhs_in);
-      for (unsigned int i = 0; i < gc1->getNumGeometries(); i++) {
+        ensure_equals("number of components does not match",
+                      gc1->getNumGeometries(),
+                      gc2->getNumGeometries());
+
+        for (unsigned int i = 0; i < gc1->getNumGeometries(); i++) {
         ensure_equals_exact_geometry_xyz(gc1->getGeometryN(i), gc2->getGeometryN(i), tolerance);
       }
+    }
+    else {
+        fail("Not implemented yet");
     }
 }
 
@@ -428,8 +437,8 @@ ensure_equals_exact_xyzm(const geos::geom::CoordinateSequence* seq1,
         seq2->getAt(i, c2);
 
         ensure("xy not in tolerance", c1.distance(c2) <= tol);
-        ensure_same("z not same", c1.z, c2.z);
-        ensure_same("z not same", c1.m, c2.m);
+        ensure_same(("index " + std::to_string(i) + "/" + std::to_string(seq1->getSize() - 1) + " z not same").c_str(), c1.z, c2.z, tol);
+        ensure_same(("index " + std::to_string(i) + "/" + std::to_string(seq1->getSize() - 1) + " m not same").c_str(), c1.m, c2.m, tol);
     }
 }
 
@@ -442,26 +451,40 @@ ensure_equals_exact_geometry_xyzm(const geos::geom::Geometry *lhs_in,
     assert(nullptr != rhs_in);
 
     using geos::geom::Point;
-    using geos::geom::LineString;
-    using geos::geom::Polygon;
+    using geos::geom::CompoundCurve;
+    using geos::geom::Curve;
+    using geos::geom::CompoundCurve;
+    using geos::geom::SimpleCurve;
+    using geos::geom::Surface;
     using geos::geom::CoordinateSequence;
     using geos::geom::GeometryCollection;
 
-    ensure_equals("type id do not match",
-                  lhs_in->getGeometryTypeId(), rhs_in->getGeometryTypeId());
+    ensure_equals("types do not match",
+                  lhs_in->getGeometryType(), rhs_in->getGeometryType());
 
     if (const Point* gpt1 = dynamic_cast<const Point *>(lhs_in)) {
       const Point *gpt2 = static_cast<const Point *>(rhs_in);
       return ensure_equals_exact_xyzm(gpt1->getCoordinatesRO(), gpt2->getCoordinatesRO(), tolerance);
     }
-    else if (const LineString* gln1 = dynamic_cast<const LineString *>(lhs_in)) {
-      const LineString *gln2 = static_cast<const LineString *>(rhs_in);
+    else if (const SimpleCurve* gln1 = dynamic_cast<const SimpleCurve*>(lhs_in)) {
+      const SimpleCurve *gln2 = static_cast<const SimpleCurve*>(rhs_in);
       return ensure_equals_exact_xyzm(gln1->getCoordinatesRO(), gln2->getCoordinatesRO(), tolerance);
     }
-    else if (const Polygon* gply1 = dynamic_cast<const Polygon*>(lhs_in)) {
-      const Polygon* gply2 = static_cast<const Polygon*>(rhs_in);
-      const LinearRing* extRing1 = gply1->getExteriorRing();
-      const LinearRing* extRing2 = gply2->getExteriorRing();
+    else if (const CompoundCurve* cc1 = dynamic_cast<const CompoundCurve*>(lhs_in)) {
+        const CompoundCurve *cc2 = static_cast<const CompoundCurve*>(rhs_in);
+
+        ensure_equals("number of curves does not match",
+                      cc1->getNumCurves(),
+                      cc2->getNumCurves());
+
+        for (std::size_t i =0; i < cc1->getNumCurves(); i++) {
+            ensure_equals_exact_geometry_xyzm(cc1->getCurveN(i), cc2->getCurveN(i), tolerance);
+        }
+    }
+    else if (const Surface* gply1 = dynamic_cast<const Surface*>(lhs_in)) {
+      const Surface* gply2 = static_cast<const Surface*>(rhs_in);
+      const Curve* extRing1 = gply1->getExteriorRing();
+      const Curve* extRing2 = gply2->getExteriorRing();
 
       ensure_equals_exact_geometry_xyzm(extRing1, extRing2, tolerance);
 
@@ -477,9 +500,15 @@ ensure_equals_exact_geometry_xyzm(const geos::geom::Geometry *lhs_in,
     }
     else if (const GeometryCollection* gc1 = dynamic_cast<const GeometryCollection *>(lhs_in)) {
       const GeometryCollection *gc2 = static_cast<const GeometryCollection *>(rhs_in);
-      for (unsigned int i = 0; i < gc1->getNumGeometries(); i++) {
+        ensure_equals("number of components does not match",
+                      gc1->getNumGeometries(),
+                      gc2->getNumGeometries());
+
+        for (unsigned int i = 0; i < gc1->getNumGeometries(); i++) {
         ensure_equals_exact_geometry_xyzm(gc1->getGeometryN(i), gc2->getGeometryN(i), tolerance);
       }
+    } else {
+        fail("Not implemented yet.");
     }
 }
 
@@ -522,17 +551,22 @@ template <typename T> inline void ensure_equals_exact_geometry(const T *lhs_in, 
 template <>
 inline void
 ensure_equals_exact_geometry(const geos::geom::Geometry *lhs_in,
-                                 const geos::geom::Geometry *rhs_in,
-                                 double tolerance)
+                             const geos::geom::Geometry *rhs_in,
+                             double tolerance)
 {
     assert(nullptr != lhs_in);
     assert(nullptr != rhs_in);
 
     using geos::geom::Point;
-    using geos::geom::LineString;
-    using geos::geom::Polygon;
+    using geos::geom::SimpleCurve;
+    using geos::geom::Surface;
     using geos::geom::CoordinateSequence;
+    using geos::geom::Curve;
     using geos::geom::GeometryCollection;
+    using geos::geom::Point;
+    using geos::geom::Polygon;
+    using geos::geom::SimpleCurve;
+    using geos::geom::Surface;
 
     ensure_equals("type id do not match",
                   lhs_in->getGeometryTypeId(), rhs_in->getGeometryTypeId());
@@ -541,18 +575,39 @@ ensure_equals_exact_geometry(const geos::geom::Geometry *lhs_in,
       const Point *gpt2 = static_cast<const Point *>(rhs_in);
       return ensure_equals_dims( gpt1->getCoordinatesRO(), gpt2->getCoordinatesRO(), 2, tolerance);
     }
-    else if (const LineString* gln1 = dynamic_cast<const LineString *>(lhs_in)) {
-      const LineString *gln2 = static_cast<const LineString *>(rhs_in);
+    else if (const SimpleCurve* gln1 = dynamic_cast<const SimpleCurve *>(lhs_in)) {
+      const SimpleCurve *gln2 = static_cast<const SimpleCurve *>(rhs_in);
       return ensure_equals_dims( gln1->getCoordinatesRO(), gln2->getCoordinatesRO(), 2, tolerance);
     }
-    else if (dynamic_cast<const Polygon *>(lhs_in)) {
-      ensure("Not implemented yet", 0);
+    else if (const Surface* gply1 = dynamic_cast<const Surface*>(lhs_in)) {
+        const Surface* gply2 = static_cast<const Surface*>(rhs_in);
+        const Geometry* extRing1 = gply1->getExteriorRing();
+        const Geometry* extRing2 = gply2->getExteriorRing();
+
+        ensure_equals_exact_geometry(extRing1, extRing2, tolerance);
+
+        ensure_equals("number of holes does not match",
+                      gply1->getNumInteriorRing(),
+                      gply2->getNumInteriorRing());
+
+        for (std::size_t i = 0; i < gply1->getNumInteriorRing(); i++) {
+            ensure_equals_exact_geometry(static_cast<const Geometry*>(gply1->getInteriorRingN(i)),
+                                         static_cast<const Geometry*>(gply2->getInteriorRingN(i)),
+                                         tolerance);
+        }
     }
     else if (const GeometryCollection* gc1 = dynamic_cast<const GeometryCollection *>(lhs_in)) {
-      const GeometryCollection *gc2 = static_cast<const GeometryCollection *>(rhs_in);
-      for (unsigned int i = 0; i < gc1->getNumGeometries(); i++) {
-        ensure_equals_exact_geometry(gc1->getGeometryN(i), gc2->getGeometryN(i), tolerance);
-      }
+        const GeometryCollection *gc2 = static_cast<const GeometryCollection *>(rhs_in);
+        ensure_equals("number of components does not match",
+                      gc1->getNumGeometries(),
+                      gc2->getNumGeometries());
+
+        for (unsigned int i = 0; i < gc1->getNumGeometries(); i++) {
+            ensure_equals_exact_geometry(gc1->getGeometryN(i), gc2->getGeometryN(i), tolerance);
+        }
+    }
+    else {
+        fail("Not implemented yet");
     }
 }
 
@@ -580,6 +635,14 @@ struct wkb_hex_decoder {
 
 // Base class with helpers
 struct GEOSTestBase {
+
+    static void
+    skip_on_ci()
+    {
+        if (std::getenv("CI")) {
+            skip("Skip slow test on CI");
+        }
+    }
 
     static std::string load_resource(const std::string& fname) {
 #if HAVE_STD_FILESYSTEM

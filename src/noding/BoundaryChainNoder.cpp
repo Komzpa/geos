@@ -29,32 +29,30 @@ namespace noding { // geos::noding
 
 /* public */
 void
-BoundaryChainNoder::computeNodes(std::vector<SegmentString*>* segStrings)
+BoundaryChainNoder::computeNodes(const std::vector<SegmentString*>& segStrings)
 {
     SegmentSet boundarySegSet;
     std::vector<BoundaryChainMap> boundaryChains;
-    boundaryChains.reserve(segStrings->size());
+    boundaryChains.reserve(segStrings.size());
     addSegments(segStrings, boundarySegSet, boundaryChains);
     markBoundarySegments(boundarySegSet);
     m_chainList = extractChains(boundaryChains);
 
     Coordinate::UnorderedSet nodePts = findNodePts(m_chainList);
     if (!nodePts.empty()) {
-        std::vector<SegmentString*>* tmplist = nodeChains(m_chainList, nodePts);
         // At this point we have copied all the SegmentString*
-        // we want to keep, so t container needs to go away and be replaced
-        delete m_chainList;
-        m_chainList = tmplist;
+        // we want to keep, so the container needs to go away and be replaced
+        m_chainList = nodeChains(m_chainList, nodePts);
     }
 }
 
 /* private */
 Coordinate::UnorderedSet
-BoundaryChainNoder::findNodePts(const std::vector<SegmentString*>* segStrings) const
+BoundaryChainNoder::findNodePts(const std::vector<std::unique_ptr<SegmentString>>& segStrings)
 {
     Coordinate::UnorderedSet interiorVertices;
     Coordinate::UnorderedSet nodes;
-    for (const SegmentString* ss : *segStrings) {
+    for (const auto& ss : segStrings) {
         //-- endpoints are nodes
         nodes.insert(ss->getCoordinate(0));
         nodes.insert(ss->getCoordinate(ss->size() - 1));
@@ -72,14 +70,14 @@ BoundaryChainNoder::findNodePts(const std::vector<SegmentString*>* segStrings) c
 }
 
 /* private */
-std::vector<SegmentString*>*
+std::vector<std::unique_ptr<SegmentString>>
 BoundaryChainNoder::nodeChains(
-    const std::vector<SegmentString*>* chains,
+    std::vector<std::unique_ptr<SegmentString>>& chains,
     const Coordinate::UnorderedSet& nodePts)
 {
-    std::vector<SegmentString*>* nodedChains = new std::vector<SegmentString*>();
-    for (SegmentString* chain : *chains) {
-        nodeChain(chain, nodePts, nodedChains);
+    std::vector<std::unique_ptr<SegmentString>> nodedChains;
+    for (auto& chain : chains) {
+        nodeChain(std::move(chain), nodePts, nodedChains);
     }
     return nodedChains;
 }
@@ -88,38 +86,30 @@ BoundaryChainNoder::nodeChains(
 /* private */
 void
 BoundaryChainNoder::nodeChain(
-    SegmentString* chain,
+    std::unique_ptr<SegmentString> chain,
     const Coordinate::UnorderedSet& nodePts,
-    std::vector<SegmentString*>* nodedChains)
+    std::vector<std::unique_ptr<SegmentString>>& nodedChains)
 {
     std::size_t start = 0;
     while (start < chain->size() - 1) {
-        std::size_t end = findNodeIndex(chain, start, nodePts);
+        std::size_t end = findNodeIndex(chain.get(), start, nodePts);
         //-- if no interior nodes found, keep original chain
         if (start == 0 && end == chain->size() - 1) {
-            nodedChains->push_back(chain);
+            nodedChains.emplace_back(std::move(chain));
             return;
         }
-        nodedChains->push_back(substring(chain, start, end));
+        nodedChains.push_back(substring(chain.get(), start, end));
         start = end;
     }
-    // We replaced this SegmentString with substrings,
-    // and we are discarding the containing vector later
-    // so get rid of this chain now
-    delete chain;
 }
 
 /* private static */
-BasicSegmentString*
+std::unique_ptr<BasicSegmentString>
 BoundaryChainNoder::substring(const SegmentString* segString, std::size_t start, std::size_t end)
 {
-    // m_substrings.emplace_back(new CoordinateSequence());
-    // CoordinateSequence* pts = m_substrings.back().get();
-    CoordinateSequence* pts = new CoordinateSequence();
-    for (std::size_t i = start; i < end + 1; i++) {
-        pts->add(segString->getCoordinate(i));
-    }
-    return new BasicSegmentString(pts, segString->getData());
+    auto pts = std::make_shared<CoordinateSequence>();
+    pts->add(*segString->getCoordinates(), start, end);
+    return std::make_unique<BasicSegmentString>(pts, segString->getData());
 }
 
 
@@ -128,7 +118,7 @@ std::size_t
 BoundaryChainNoder::findNodeIndex(
     const SegmentString* chain,
     std::size_t start,
-    const Coordinate::UnorderedSet& nodePts) const
+    const Coordinate::UnorderedSet& nodePts)
 {
     for (std::size_t i = start + 1; i < chain->size(); i++) {
         if (nodePts.find(chain->getCoordinate(i)) != nodePts.end())
@@ -139,20 +129,20 @@ BoundaryChainNoder::findNodeIndex(
 
 
 /* public */
-std::vector<SegmentString*>*
-BoundaryChainNoder::getNodedSubstrings() const
+std::vector<std::unique_ptr<SegmentString>>
+BoundaryChainNoder::getNodedSubstrings()
 {
-    return m_chainList;
+    return std::move(m_chainList);
 }
 
 /* private */
 void
 BoundaryChainNoder::addSegments(
-    std::vector<SegmentString*>* segStrings,
+    const std::vector<SegmentString*>& segStrings,
     SegmentSet& segSet,
     std::vector<BoundaryChainMap>& boundaryChains)
 {
-    for (SegmentString* ss : *segStrings) {
+    for (SegmentString* ss : segStrings) {
         m_constructZ |= ss->getCoordinates()->hasZ();
         m_constructM |= ss->getCoordinates()->hasM();
 
@@ -206,12 +196,12 @@ BoundaryChainNoder::markBoundarySegments(SegmentSet& segSet)
 }
 
 /* private */
-std::vector<SegmentString*>*
+std::vector<std::unique_ptr<SegmentString>>
 BoundaryChainNoder::extractChains(std::vector<BoundaryChainMap>& boundaryChains) const
 {
-    std::vector<SegmentString*>* chains = new std::vector<SegmentString*>();
+    std::vector<std::unique_ptr<SegmentString>> chains;
     for (BoundaryChainMap& chainMap : boundaryChains) {
-        chainMap.createChains(*chains, m_constructZ, m_constructM);
+        chainMap.createChains(chains, m_constructZ, m_constructM);
     }
     return chains;
 }
@@ -230,7 +220,7 @@ BoundaryChainNoder::BoundaryChainMap::setBoundarySegment(std::size_t index)
 /* public */
 void
 BoundaryChainNoder::BoundaryChainMap::createChains(
-    std::vector<SegmentString*>& chains,
+    std::vector<std::unique_ptr<SegmentString>>& chains,
     bool constructZ,
     bool constructM)
 {
@@ -240,27 +230,27 @@ BoundaryChainNoder::BoundaryChainMap::createChains(
         if (startIndex >= segString->size() - 1)
             break;
         endIndex = findChainEnd(startIndex);
-        SegmentString* ss = createChain(segString, startIndex, endIndex, constructZ, constructM);
-        chains.push_back(ss);
+        auto ss = createChain(segString, startIndex, endIndex, constructZ, constructM);
+        chains.push_back(std::move(ss));
     }
 }
 
 
 /* private static */
-SegmentString*
+std::unique_ptr<SegmentString>
 BoundaryChainNoder::BoundaryChainMap::createChain(
-    const SegmentString* segString,
+    const SegmentString *segString,
     std::size_t startIndex,
     std::size_t endIndex,
     bool constructZ,
     bool constructM)
 {
     auto npts = endIndex - startIndex + 1;
-    auto pts = detail::make_unique<CoordinateSequence>(0, constructZ, constructM);
+    auto pts = std::make_shared<CoordinateSequence>(0, constructZ, constructM);
     pts->reserve(npts);
     pts->add(*segString->getCoordinates(), startIndex, endIndex);
 
-    return new NodedSegmentString(pts.release(), constructZ, constructM, segString->getData());
+    return std::make_unique<NodedSegmentString>(pts, constructZ, constructM, segString->getData());
 }
 
 /* private */

@@ -32,6 +32,7 @@
 #include <geos/algorithm/MinimumDiameter.h>
 #include <geos/algorithm/MinimumBoundingCircle.h>
 #include <geos/algorithm/distance/DiscreteHausdorffDistance.h>
+#include <geos/algorithm/distance/DirectedHausdorffDistance.h>
 #include <geos/algorithm/distance/DiscreteFrechetDistance.h>
 #include <geos/algorithm/hull/ConcaveHull.h>
 #include <geos/geom/util/Densifier.h>
@@ -44,6 +45,7 @@
 #include <geos/operation/buffer/OffsetCurve.h>
 #include <geos/operation/cluster/GeometryDistanceClusterFinder.h>
 #include <geos/operation/cluster/GeometryIntersectsClusterFinder.h>
+#include <geos/operation/split/GeometrySplitter.h>
 #include <geos/coverage/CoverageCleaner.h>
 #include <geos/coverage/CoverageSimplifier.h>
 #include <geos/coverage/CoverageValidator.h>
@@ -53,6 +55,7 @@
 #include <geos/operation/intersection/Rectangle.h>
 #include <geos/operation/relate/RelateOp.h>
 #include <geos/operation/valid/MakeValid.h>
+#include <geos/operation/valid/RepeatedPointRemover.h>
 #include <geos/operation/overlayng/OverlayNG.h>
 #include <geos/operation/polygonize/Polygonizer.h>
 #include <geos/operation/polygonize/BuildArea.h>
@@ -181,6 +184,7 @@ std::vector<GeometryOpCreator> opRegistry {
 {"lineMerge",  [](std::string name) { return GeometryOp::create(name,
     catGeom,
     "merge the lines of geometry",
+    Result::typeGeomList,
         [](const Geometry& geom) {
             geos::operation::linemerge::LineMerger lmrgr;
             lmrgr.add(&geom);
@@ -279,6 +283,13 @@ std::vector<GeometryOpCreator> opRegistry {
     "make geometry valid (original algorithm)",
     [](const Geometry& geom) {
         return new Result( geos::operation::valid::MakeValid().build( &geom ) );
+    });
+}},
+{"removeRepeatedPoints", [](std::string name) { return GeometryOp::create(name,
+    catValid,
+    "remove repeated points from a geometry within a distance",
+    [](const Geometry& geom, double d) {
+        return new Result( operation::valid::RepeatedPointRemover::removeRepeatedPoints( &geom, d) );
     });
 }},
 
@@ -545,11 +556,12 @@ std::vector<GeometryOpCreator> opRegistry {
 {"polygonize", [](std::string name) { return GeometryOp::create(name,
     catConst,
     "polygonize lines",
+    Result::typeGeomList,
     [](const Geometry& geom) {
         geos::operation::polygonize::Polygonizer p;
         p.add(&geom);
 
-        std::vector<std::unique_ptr<Polygon>> polys = p.getPolygons();
+        auto polys = p.getSurfaces();
         std::vector<std::unique_ptr<const Geometry>> geoms;
         for(unsigned int i = 0; i < polys.size(); i++) {
             geoms.push_back( std::move(polys[i]) );
@@ -560,11 +572,12 @@ std::vector<GeometryOpCreator> opRegistry {
 {"polygonizeValid", [](std::string name) { return GeometryOp::create(name,
     catConst,
     "polygonize lines into a valid polygonal geometry",
+    Result::typeGeomList,
     [](const Geometry& geom) {
         geos::operation::polygonize::Polygonizer p(true);
         p.add(&geom);
 
-        std::vector<std::unique_ptr<Polygon>> polys = p.getPolygons();
+        auto polys = p.getSurfaces();
         std::vector<std::unique_ptr<const Geometry>> geoms;
         for(unsigned int i = 0; i < polys.size(); i++) {
             geoms.push_back( std::move(polys[i]) );
@@ -629,6 +642,22 @@ std::vector<GeometryOpCreator> opRegistry {
     Result::typeDouble,
     [](const Geometry& geom, const Geometry& geomB) {
         return new Result( geos::algorithm::distance::DiscreteHausdorffDistance::distance(geom, geomB ) );
+    });
+    }},
+{"directedHausdorffDistance", [](std::string name) { return GeometryOp::create(name,
+    catDist,
+    "compute directed (locus) Hausdorff distance from geometry A to B",
+    Result::typeDouble,
+    [](const Geometry& geom, const Geometry& geomB) {
+        return new Result( geos::algorithm::distance::DirectedHausdorffDistance::distance(geom, geomB ) );
+    });
+    }},
+{"symmetricHausdorffDistance", [](std::string name) { return GeometryOp::create(name,
+    catDist,
+    "compute symmetric (locus) Hausdorff distance between geometry A and B",
+    Result::typeDouble,
+    [](const Geometry& geom, const Geometry& geomB) {
+        return new Result( geos::algorithm::distance::DirectedHausdorffDistance::hausdorffDistance(geom, geomB ) );
     });
     }},
     /*
@@ -911,6 +940,13 @@ std::vector<GeometryOpCreator> opRegistry {
         return new Result( geos::noding::GeometryNoder::node( geom ) );
 });
 }},
+{"split", [](std::string name) { return GeometryOp::create(name,
+    catOverlay,
+    "split a geometry using another geometry",
+    [](const Geometry& geomA, const Geometry& geomB) {
+        return new Result( operation::split::GeometrySplitter::split(geomA, geomB));
+});
+}},
 {"clipRect", [](std::string name) { return GeometryOp::create(name,
     catOverlay,
     "clip geometry A to envelope of B",
@@ -976,6 +1012,7 @@ std::vector<GeometryOpCreator> opRegistry {
 
 {"coverageClean", [](std::string name) { return GeometryOp::createAgg(name,
     catCoverage, "cleans a coverage, merging gaps narrower than a given width",
+    Result::typeGeomList,
     [](const Geometry& geom, double gapWidth) {
         std::vector<const Geometry*> coverage = toList(geom);
         std::vector<std::unique_ptr<Geometry>> result
@@ -990,10 +1027,11 @@ std::vector<GeometryOpCreator> opRegistry {
 }},
 {"coverageSimplify", [](std::string name) { return GeometryOp::createAgg(name,
     catCoverage, "simplify a polygonal coverage by a distance tolerance",
+    Result::typeGeomList,
     [](const Geometry& geom, double d) {
         std::vector<const Geometry*> coverage = toList(geom);
         std::vector<std::unique_ptr<Geometry>> result
-            = geos::coverage::CoverageSimplifier::simplify(coverage, d);
+            = geos::coverage::CoverageSimplifier::simplify(coverage, d, nullptr);
         //-- convert list type (be nice to avoid this)
         std::vector<std::unique_ptr<const Geometry>> resultList;
         for (std::size_t i = 0; i < result.size(); i++) {
@@ -1016,6 +1054,7 @@ std::vector<GeometryOpCreator> opRegistry {
 }},
 {"coverageValidate", [](std::string name) { return GeometryOp::createAgg(name,
     catCoverage, "validate a polygonal coverage",
+    Result::typeGeomList,
     [](const Geometry& geom) {
         std::vector<const Geometry*> coverage = toList(geom);
         std::vector<std::unique_ptr<Geometry>> invalidList

@@ -41,6 +41,7 @@
 #include <geos/util/IllegalArgumentException.h>
 #include <geos/util.h>
 
+#include <algorithm>
 #include <cassert>
 #include <vector>
 #include <typeinfo>
@@ -311,6 +312,12 @@ GeometryFactory::createMultiLineString(std::vector<std::unique_ptr<LineString>> 
 }
 
 std::unique_ptr<MultiLineString>
+GeometryFactory::createMultiLineString(std::vector<std::unique_ptr<Curve>> && fromLines) const {
+    // Can't use make_unique because constructor is protected
+    return std::unique_ptr<MultiLineString>(new MultiLineString(std::move(fromLines), *this));
+}
+
+std::unique_ptr<MultiLineString>
 GeometryFactory::createMultiLineString(std::vector<std::unique_ptr<Geometry>> && fromLines) const {
     // Can't use make_unique because constructor is protected
     return std::unique_ptr<MultiLineString>(new MultiLineString(std::move(fromLines), *this));
@@ -319,6 +326,20 @@ GeometryFactory::createMultiLineString(std::vector<std::unique_ptr<Geometry>> &&
 std::unique_ptr<MultiCurve>
 GeometryFactory::createMultiCurve() const {
     return createMultiCurve(std::vector<std::unique_ptr<Curve>>());
+}
+
+/*public*/
+std::unique_ptr<MultiCurve>
+GeometryFactory::createMultiCurve(const std::vector<const Geometry*>& fromCurves)
+const
+{
+    std::vector<std::unique_ptr<Geometry>> newGeoms(fromCurves.size());
+
+    for(std::size_t i = 0; i < fromCurves.size(); i++) {
+        newGeoms[i]= fromCurves[i]->clone(); // MultiCurve constructor will check that it's actually a Curve
+    }
+
+    return createMultiCurve(std::move(newGeoms));
 }
 
 std::unique_ptr<MultiCurve>
@@ -434,6 +455,19 @@ GeometryFactory::createMultiSurface(std::vector<std::unique_ptr<Surface>> && new
 }
 
 /*public*/
+std::unique_ptr<MultiSurface>
+GeometryFactory::createMultiSurface(const std::vector<const Geometry*>& from) const
+{
+    std::vector<std::unique_ptr<Geometry>> newGeoms(from.size());
+
+    for(std::size_t i = 0; i < from.size(); i++) {
+        newGeoms[i] = from[i]->clone(); // MultiSurface constructor will check that it's actually a Surface
+    }
+
+    return createMultiSurface(std::move(newGeoms));
+}
+
+/*public*/
 std::unique_ptr<LinearRing>
 GeometryFactory::createLinearRing(std::size_t coordinateDimension) const
 {
@@ -456,6 +490,13 @@ GeometryFactory::createLinearRing(CoordinateSequence::Ptr && newCoords) const
 {
     // Can't use make_unique with protected constructor
     return std::unique_ptr<LinearRing>(new LinearRing(std::move(newCoords), *this));
+}
+
+std::unique_ptr<LinearRing>
+GeometryFactory::createLinearRing(const std::shared_ptr<const CoordinateSequence>& newCoords) const
+{
+    // Can't use make_unique with protected constructor
+    return std::unique_ptr<LinearRing>(new LinearRing(newCoords, *this));
 }
 
 /*public*/
@@ -601,6 +642,64 @@ const
     return std::unique_ptr<CurvePolygon>(new CurvePolygon(std::move(shell), std::move(holes), *this));
 }
 
+static std::unique_ptr<LineString>
+linearRingToLineString(std::unique_ptr<Curve> linearRing)
+{
+    const std::shared_ptr<const CoordinateSequence> pts = detail::down_cast<const SimpleCurve*>(linearRing.get())->getSharedCoordinates();
+    return linearRing->getFactory()->createLineString(pts);
+}
+
+/* public */
+std::unique_ptr<Surface>
+GeometryFactory::createSurface(std::unique_ptr<Curve> && shell)
+const
+{
+    if (shell->getGeometryTypeId() == GEOS_LINEARRING) {
+        std::unique_ptr<LinearRing> shellLR(detail::down_cast<LinearRing*>(shell.release()));
+        return createPolygon(std::move(shellLR));
+    }
+
+    if (shell->getGeometryTypeId() == GEOS_LINEARRING) {
+        shell = linearRingToLineString(std::move(shell));
+    }
+
+    return createCurvePolygon(std::move(shell));
+}
+
+/* public */
+std::unique_ptr<Surface>
+GeometryFactory::createSurface(std::unique_ptr<Curve> && shell, std::vector<std::unique_ptr<Curve>> && holes)
+const
+{
+    const bool returnPolygon = shell->getGeometryTypeId() == GEOS_LINEARRING && std::all_of(holes.begin(), holes.end(), [](const auto& hole) {
+        return hole->getGeometryTypeId() == GEOS_LINEARRING;
+    });
+
+    if (returnPolygon) {
+        std::unique_ptr<LinearRing> shellLR(detail::down_cast<LinearRing*>(shell.release()));
+
+        std::vector<std::unique_ptr<LinearRing>> holesLR(holes.size());
+        for (std::size_t i = 0; i < holes.size(); i++) {
+            holesLR[i].reset(detail::down_cast<LinearRing*>(holes[i].release()));
+        }
+
+        return createPolygon(std::move(shellLR), std::move(holesLR));
+    }
+
+    // Purge LinearRings
+    if (shell->getGeometryTypeId() == GEOS_LINEARRING) {
+        shell = linearRingToLineString(std::move(shell));
+    }
+
+    for (std::size_t i = 0; i < holes.size(); i++) {
+        if (holes[i]->getGeometryTypeId() == GEOS_LINEARRING) {
+            holes[i] = linearRingToLineString(std::move(holes[i]));
+        }
+    }
+
+    return createCurvePolygon(std::move(shell), std::move(holes));
+}
+
 /*public*/
 std::unique_ptr<LineString>
 GeometryFactory::createLineString(std::size_t coordinateDimension) const
@@ -643,6 +742,16 @@ GeometryFactory::createCircularString(const CircularString& ls) const
 
 /*public*/
 std::unique_ptr<LineString>
+GeometryFactory::createLineString(const std::shared_ptr<const CoordinateSequence>& newCoords) const
+{
+    if (!newCoords)
+        return createLineString();
+    // Can't use make_unique with protected constructor
+    return std::unique_ptr<LineString>(new LineString(newCoords, *this));
+}
+
+/*public*/
+std::unique_ptr<LineString>
 GeometryFactory::createLineString(CoordinateSequence::Ptr && newCoords)
 const
 {
@@ -661,6 +770,16 @@ const
         return createCircularString(false, false);
     // Can't use make_unique with protected constructor
     return std::unique_ptr<CircularString>(new CircularString(std::move(newCoords), *this));
+}
+
+std::unique_ptr<CircularString>
+GeometryFactory::createCircularString(const std::shared_ptr<const CoordinateSequence>& newCoords)
+const
+{
+    if (!newCoords)
+        return createCircularString(false, false);
+    // Can't use make_unique with protected constructor
+    return std::unique_ptr<CircularString>(new CircularString(newCoords, *this));
 }
 
 /*public*/
@@ -720,9 +839,14 @@ GeometryFactory::createEmpty(GeometryTypeId typeId) const
         case GEOS_POINT: return createPoint();
         case GEOS_LINESTRING: return createLineString();
         case GEOS_POLYGON: return createPolygon();
+        case GEOS_CIRCULARSTRING: return createCircularString(false, false);
+        case GEOS_COMPOUNDCURVE: return createCompoundCurve();
+        case GEOS_CURVEPOLYGON: return createCurvePolygon(false, false);
         case GEOS_MULTIPOINT: return createMultiPoint();
         case GEOS_MULTILINESTRING: return createMultiLineString();
         case GEOS_MULTIPOLYGON: return createMultiPolygon();
+        case GEOS_MULTICURVE: return createMultiCurve();
+        case GEOS_MULTISURFACE: return createMultiSurface();
         case GEOS_GEOMETRYCOLLECTION: return createGeometryCollection();
         default:
             throw geos::util::IllegalArgumentException("Invalid GeometryTypeId");
@@ -753,6 +877,11 @@ GeometryFactory::createMulti(std::unique_ptr<Geometry> && geom) const
             return gf->createMultiLineString(std::move(subgeoms));
         case GEOS_POLYGON:
             return gf->createMultiPolygon(std::move(subgeoms));
+        case GEOS_CIRCULARSTRING:
+        case GEOS_COMPOUNDCURVE:
+            return gf->createMultiCurve(std::move(subgeoms));
+        case GEOS_CURVEPOLYGON:
+            return gf->createMultiSurface(std::move(subgeoms));
         default:
             throw geos::util::IllegalArgumentException("Unsupported GeometryTypeId");
     }
@@ -768,18 +897,27 @@ GeometryTypeId commonType(const T& geoms) {
         return geoms[0]->getGeometryTypeId();
     }
 
-    GeometryTypeId type = geoms[0]->getGeometryTypeId();
+    bool curvedType = geoms[0]->hasCurvedTypes();
+
+    const Dimension::DimensionType dim = geoms[0]->getDimension();
     for (std::size_t i = 1; i < geoms.size(); i++) {
-        if (geoms[i]->getGeometryTypeId() != type) {
+        curvedType |= geoms[i]->hasCurvedTypes();
+
+        // A collection can only be an element of a GeometryCollection,
+        // even when its dimension matches the other elements.
+        if (geoms[i]->isCollection() || geoms[i]->getDimension() != dim) {
             return GEOS_GEOMETRYCOLLECTION;
         }
     }
 
     switch(geoms[0]->getGeometryTypeId()) {
         case GEOS_POINT: return GEOS_MULTIPOINT;
+        case GEOS_COMPOUNDCURVE:
+        case GEOS_CIRCULARSTRING: return GEOS_MULTICURVE;
         case GEOS_LINEARRING:
-        case GEOS_LINESTRING: return GEOS_MULTILINESTRING;
-        case GEOS_POLYGON: return GEOS_MULTIPOLYGON;
+        case GEOS_LINESTRING: return curvedType ? GEOS_MULTICURVE : GEOS_MULTILINESTRING;
+        case GEOS_CURVEPOLYGON: return GEOS_MULTISURFACE;
+        case GEOS_POLYGON: return curvedType ? GEOS_MULTISURFACE : GEOS_MULTIPOLYGON;
         default: return GEOS_GEOMETRYCOLLECTION;
     }
 }
@@ -799,8 +937,10 @@ GeometryFactory::buildGeometry(std::vector<std::unique_ptr<Geometry>> && geoms) 
 
     switch(resultType) {
         case GEOS_MULTIPOINT: return createMultiPoint(std::move(geoms));
+        case GEOS_MULTICURVE: return createMultiCurve(std::move(geoms));
         case GEOS_MULTILINESTRING: return createMultiLineString(std::move(geoms));
         case GEOS_MULTIPOLYGON: return createMultiPolygon(std::move(geoms));
+        case GEOS_MULTISURFACE: return createMultiSurface(std::move(geoms));
         default: return createGeometryCollection(std::move(geoms));
     }
 }
@@ -847,6 +987,29 @@ GeometryFactory::buildGeometry(std::vector<std::unique_ptr<Polygon>> && geoms) c
     return createMultiPolygon(std::move(geoms));
 }
 
+std::unique_ptr<Geometry>
+GeometryFactory::buildGeometry(std::vector<std::unique_ptr<Curve>> && geoms) const
+{
+    if (geoms.empty()) {
+        return createGeometryCollection();
+    }
+
+    if (geoms.size() == 1) {
+        return std::move(geoms[0]);
+    }
+
+    const bool hasCurves = std::any_of(geoms.begin(), geoms.end(), [](const auto& geom) {
+        const auto typeId = geom->getGeometryTypeId();
+        return typeId == GEOS_COMPOUNDCURVE || typeId == GEOS_CIRCULARSTRING;
+    });
+
+    if (hasCurves) {
+        return createMultiCurve(std::move(geoms));
+    } else {
+        return createMultiLineString(std::move(geoms));
+    }
+}
+
 /*public*/
 std::unique_ptr<Geometry>
 GeometryFactory::buildGeometry(const std::vector<const Geometry*>& fromGeoms) const
@@ -859,12 +1022,14 @@ GeometryFactory::buildGeometry(const std::vector<const Geometry*>& fromGeoms) co
         return fromGeoms[0]->clone();
     }
 
-    auto resultType = commonType(fromGeoms);
+    const auto resultType = commonType(fromGeoms);
 
     switch(resultType) {
         case GEOS_MULTIPOINT: return createMultiPoint(fromGeoms);
+        case GEOS_MULTICURVE: return createMultiCurve(fromGeoms);
         case GEOS_MULTILINESTRING: return createMultiLineString(fromGeoms);
         case GEOS_MULTIPOLYGON: return createMultiPolygon(fromGeoms);
+        case GEOS_MULTISURFACE: return createMultiSurface(fromGeoms);
         default: return createGeometryCollection(fromGeoms);
     }
 }

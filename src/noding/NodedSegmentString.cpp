@@ -43,16 +43,13 @@ NodedSegmentString::getNodeList()
 /* public static */
 void
 NodedSegmentString::getNodedSubstrings(
-    const SegmentString::NonConstVect& segStrings,
-    SegmentString::NonConstVect* resultEdgeList)
+    const std::vector<SegmentString*>& segStrings,
+    std::vector<std::unique_ptr<SegmentString>>& resultEdgeList)
 {
-    assert(resultEdgeList);
-    for(SegmentString::NonConstVect::const_iterator
-            i = segStrings.begin(), iEnd = segStrings.end();
-            i != iEnd; ++i) {
-        NodedSegmentString* ss = dynamic_cast<NodedSegmentString*>(*i);
-        assert(ss);
-        ss->getNodeList().addSplitEdges(resultEdgeList);
+    for(SegmentString* ss : segStrings) {
+        NodedSegmentString* nss = dynamic_cast<NodedSegmentString*>(ss);
+        assert(nss);
+        nss->getNodeList().addSplitEdges(resultEdgeList);
     }
 }
 
@@ -64,22 +61,13 @@ NodedSegmentString::getNodedCoordinates() {
 
 
 /* public static */
-SegmentString::NonConstVect*
+std::vector<std::unique_ptr<SegmentString>>
 NodedSegmentString::getNodedSubstrings(
-    const SegmentString::NonConstVect& segStrings)
+    const std::vector<SegmentString*>& segStrings)
 {
-    SegmentString::NonConstVect* resultEdgelist = \
-            new SegmentString::NonConstVect();
+    std::vector<std::unique_ptr<SegmentString>> resultEdgelist;
     getNodedSubstrings(segStrings, resultEdgelist);
     return resultEdgelist;
-}
-
-std::unique_ptr<geom::CoordinateSequence>
-NodedSegmentString::releaseCoordinates()
-{
-    auto ret = std::unique_ptr<CoordinateSequence>(seq);
-    seq = nullptr;
-    return ret;
 }
 
 /* public virtual */

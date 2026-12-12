@@ -12,12 +12,13 @@
  *
  **********************************************************************
  *
- * Last port: operation/distance/IndexedFacetDistance.java (f6187ee2 JTS-1.14)
+ * Last port: operation/distance/IndexedFacetDistance.java (aff11591)
  *
  **********************************************************************/
 
 #pragma once
 
+#include <geos/operation/distance/CoordinateSequenceLocation.h>
 #include <geos/operation/distance/FacetSequenceTreeBuilder.h>
 
 namespace geos {
@@ -94,17 +95,29 @@ public:
     /// \return true of the geometry lies within the specified distance
     bool isWithinDistance(const geom::Geometry* g, double maxDistance) const;
 
-    /// \brief Computes the nearest locations on the base geometry and the given geometry.
-    ///
-    /// \param g the geometry to compute the nearest location to
-    /// \return the nearest locations
-    std::vector<GeometryLocation> nearestLocations(const geom::Geometry* g) const;
+    static bool isWithinDistance(const geom::Geometry* g1, const geom::Geometry* g2, double distance);
 
-    /// \brief Compute the nearest locations on the target geometry and the given geometry.
+    /// \brief Computes the nearest points on the base geometry and the given geometry.
     ///
     /// \param g the geometry to compute the nearest point to
     /// \return the nearest points
     std::unique_ptr<geom::CoordinateSequence> nearestPoints(const geom::Geometry* g) const;
+
+    /**
+     * Computes the nearest point on the target geometry
+     * to a point.
+     *
+     * @param p the point coordinate
+     * @return the nearest point on the target geometry
+     */
+    geom::CoordinateXY nearestPoint(const geom::CoordinateXY& p) const;
+
+    double distance(const geom::CoordinateXY& p) const;
+
+    double distance(const geom::CoordinateXY& p0, const geom::CoordinateXY& p1) const;
+
+    CoordinateSequenceLocation nearestLocation(const geom::CoordinateXY& p) const;
+
 
 private:
     struct FacetDistance {

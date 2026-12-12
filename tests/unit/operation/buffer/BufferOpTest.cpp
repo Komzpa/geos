@@ -63,10 +63,16 @@ struct test_bufferop_data {
         ensure_equals("Area", actualArea, expectedArea, tolerance);
     }
 
-    void checkBufferEmpty(const std::string& wkt, double dist, bool isEmpty)
+    void checkBufferPolygonEmpty(const std::string& wkt, double dist, bool isEmpty)
     {
         std::unique_ptr<Geometry> geom = wktreader.read(wkt);
         std::unique_ptr<Geometry> actual = geom->buffer(dist);
+        ensure_equals(actual->isEmpty(), isEmpty);
+    }
+
+    void checkBufferPolygonEmpty(const Geometry& geom, double dist, bool isEmpty)
+    {
+        std::unique_ptr<Geometry> actual = geom.buffer(dist);
         ensure_equals(actual->isEmpty(), isEmpty);
     }
 
@@ -421,10 +427,10 @@ void object::test<16>
 ()
 {
     std::string wkt0("POLYGON ((666360.09 429614.71, 666344.4 429597.12, 666358.47 429584.52, 666374.5 429602.33, 666360.09 429614.71))");
-    checkBufferEmpty(wkt0, -9, false);
-    checkBufferEmpty(wkt0, -10, true);
-    checkBufferEmpty(wkt0, -15, true);
-    checkBufferEmpty(wkt0, -18, true);
+    checkBufferPolygonEmpty(wkt0, -9, false);
+    checkBufferPolygonEmpty(wkt0, -10, true);
+    checkBufferPolygonEmpty(wkt0, -15, true);
+    checkBufferPolygonEmpty(wkt0, -18, true);
 }
 
 // Test for https://trac.osgeo.org/geos/ticket/1101 - Non-empty negative buffer of 5-pt convex polygon
@@ -434,10 +440,10 @@ void object::test<17>
 ()
 {
     std::string wkt0("POLYGON ((6 20, 16 20, 21 9, 9 0, 0 10, 6 20))");
-    checkBufferEmpty(wkt0, -8, false);
-    checkBufferEmpty(wkt0, -8.6, true);
-    checkBufferEmpty(wkt0, -9.6, true);
-    checkBufferEmpty(wkt0, -11, true);
+    checkBufferPolygonEmpty(wkt0, -8, false);
+    checkBufferPolygonEmpty(wkt0, -8.6, true);
+    checkBufferPolygonEmpty(wkt0, -9.6, true);
+    checkBufferPolygonEmpty(wkt0, -11, true);
 }
 
 // Test for https://trac.osgeo.org/geos/ticket/1101 - Buffer of Polygon with hole with hole eroded
@@ -598,7 +604,7 @@ void object::test<26>
 }
 
 // testElementErodedEx
-// Checks that a skinny element polygon is eroded with no internal predicision reduction due to topo exes
+// Checks that a skinny element polygon is eroded with no internal precision reduction due to topo exes
 // see https://github.com/libgeos/geos/issues/1182
 template<>
 template<>
@@ -622,5 +628,105 @@ void object::test<28>
     checkBuffer(wkt, 0, 0.01,
 "MULTIPOLYGON (((24 95.239, 24 96, 24 99, 24.816 99, 24 95.239)), ((3 90, 3 93, 3 96, 3 99, 21 99, 21 96, 21 93, 21 90, 3 90)))");    
 }
+
+// testEndCap
+// test end cap for a line where left and right side are simplified differently, so there is an angle at the end
+// See https://github.com/libgeos/geos/issues/1217
+template<>
+template<>
+void object::test<29>
+()
+{
+    std::string wkt("LINESTRING (0.7 4.7, 146.3 137.1, 146.3 137, 146.6 136.7)");
+    std::unique_ptr<Geometry> result13 = buffer(wkt, 11);
+    checkValidPolygon(*result13);
+    checkNumHoles(*result13, 0);
+}
+
+
+template<>
+template<>
+void object::test<30>
+()
+{
+    set_test_name("GH-1321");
+    // Ensure positive buffer of LineString produces a single-part Polygon
+    // See https://github.com/libgeos/geos/issues/1321
+
+    std::string wkt = "LINESTRING(640770.332537465 216785.425146015,640770.356311913 216785.560172686,640770.475488952 216786.226162019,640770.647396495 216787.800152365,640770.658978918 216789.268376902,640770.447752096 216792.399898366,640769.98018796 216795.624688816,640769.110287021 216798.527305023,640767.648768098 216801.891389348,640766.02448565 216804.805892778,640764.74005588 216807.134569434,640763.337363474 216809.560477487,640761.650901703 216812.246990061,640759.955600712 216815.327305019,640758.482499366 216817.868732504,640757.383693167 216819.548488661,640756.238862077 216821.226720821,640754.01503683 216824.434442434,640751.366929134 216828.435255234,640749.204368809 216832.450088865,640747.25516891 216836.227787618,640746.014020829 216838.801219168,640745.393751588 216840.360274284,640744.315976633 216842.854457673,640743.400050801 216844.65704848,640742.582575565 216846.277673322,640741.52491745 216848.478638524,640740.503835408 216850.705816576,640739.787553975 216852.270967708,640739.053289307 216853.851968469,640738.173025147 216855.546355058,640737.55488951 216856.568961104,640736.817272035 216857.822910812,640735.910795021 216859.35697228,640734.77510795 216861.236982439,640733.832969266 216862.938074642,640732.814325629 216865.039674844,640731.225095251 216869.012141189,640729.979984761 216871.879095724,640729.445974092 216873.02148841,640729.002794006 216873.679857725,640728.952197105 216873.745389857,640728.676962154 216874.089814544)";
+
+    auto bufGeom = wktreader.read(wkt)->buffer(100);
+
+    ensure_equals(bufGeom->getGeometryTypeId(), geos::geom::GEOS_POLYGON);
+    ensure(bufGeom->getArea() > 51000);
+}
+
+template<>
+template<>
+void object::test<31>
+()
+{
+    set_test_name("sf-2552");
+    // Ensure positive buffer of LineString produces a single-part Polygon
+    // See https://github.com/r-spatial/sf/issues/2552
+
+    std::string wkt = "LINESTRING (245184.6 6045650, 245193.3 6045649, 245201.7 6045651, 245204.3 6045653)";
+
+    auto geom = wktreader.read(wkt);
+
+    BufferOp bop(geom.get());
+    bop.setEndCapStyle(BufferParameters::CAP_SQUARE);
+
+    auto bufGeom = bop.getResultGeometry(50);
+    ensure_equals(bufGeom->getGeometryTypeId(), geos::geom::GEOS_POLYGON);
+
+    ensure(bufGeom->getArea() > 12000);
+}
+
+
+// testInvalidCoordPoint
+template<>
+template<>
+void object::test<32> ()
+{
+    // works for Inf ordinates as well
+    auto geom = wktreader.read("POINT (NaN NaN)");
+    checkBufferPolygonEmpty(*geom, 1, true);
+}
+
+// testInvalidCoordsLine
+template<>
+template<>
+void object::test<33> ()
+{
+    // works for Inf ordinates as well
+    auto geom = wktreader.read("LINESTRING (NaN NaN, NaN NaN)");
+    checkBufferPolygonEmpty(*geom, 1, true);
+}
+
+// testInvalidCoordShell
+template<>
+template<>
+void object::test<34> ()
+{
+    // using Inf ordinates creates a valid ring with equal endpoints
+    // this would be simpler if JTS WKT supported Inf
+    auto geom = wktreader.read("POLYGON ((Inf Inf, Inf Inf, Inf Inf, Inf Inf, Inf Inf))");
+    checkBufferPolygonEmpty(*geom, 1, true);
+}
+
+template<>
+template<>
+void object::test<35>()
+{
+    // https://github.com/locationtech/jts/issues/1269
+
+    auto geom = wktreader.read("LINESTRING (56 -70, 97 -19, 127 -49, 127 -50)");
+    BufferParameters params;
+    auto buffered = BufferOp::bufferOp(geom.get(), 100, params);
+    ensure_equals(buffered->getGeometryTypeId(), geos::geom::GEOS_POLYGON);
+    ensure_equals(static_cast<const Polygon*>(buffered.get())->getNumInteriorRing(), 0u);
+}
+
 
 } // namespace tut

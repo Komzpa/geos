@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <geos/geom/LineString.h>
 #include <geos/geom/SimpleCurve.h>
 #include <geos/util.h>
 #include <vector>
@@ -56,6 +57,10 @@ public:
     /// Returns the nth section of the CompoundCurve
     const SimpleCurve* getCurveN(std::size_t) const override;
 
+    const CoordinateXY& getEndCoordinate() const override;
+
+    std::unique_ptr<Point> getEndPoint() const override;
+
     const Envelope* getEnvelopeInternal() const override
     {
         return &envelope;
@@ -72,7 +77,17 @@ public:
 
     std::size_t getNumPoints() const override;
 
+    std::unique_ptr<Point> getPointN(std::size_t n) const override;
+
+    const CoordinateXY& getStartCoordinate() const override;
+
+    std::unique_ptr<Point> getStartPoint() const override;
+
     bool hasCurvedComponents() const override;
+
+    bool hasCurvedTypes() const override {
+        return true;
+    }
 
     bool hasM() const override;
 
@@ -104,8 +119,17 @@ protected:
 
     void geometryChangedAction() override
     {
+        // The component curves are not visited by apply_rw(GeometryComponentFilter*),
+        // so update them before computing the envelope from theirs.
+        for (auto& curve : curves) {
+            curve->geometryChanged();
+        }
         envelope = computeEnvelopeInternal();
     }
+
+    LineString* getLinearizedImpl(const algorithm::CurveToLineParams&) const override;
+
+    CompoundCurve* getCurvedImpl(const algorithm::LineToCurveParams&) const override { return cloneImpl(); }
 
     int getSortIndex() const override
     {
@@ -115,6 +139,10 @@ protected:
     CompoundCurve* reverseImpl() const override;
 
 private:
+    void normalizeClosed();
+
+    void reverseInPlace();
+
     std::vector<std::unique_ptr<SimpleCurve>> curves;
     Envelope envelope;
 };

@@ -6,6 +6,10 @@
 
 // geos
 #include <geos/coverage/CoverageSimplifier.h>
+#include <geos/geom/Polygon.h> // Added for Polygon
+#include <geos/geom/SimpleCurve.h> // Added for SimpleCurve
+
+
 
 using geos::coverage::CoverageSimplifier;
 
@@ -27,7 +31,7 @@ struct test_coveragesimplifier_data {
     void checkNoop(
         const std::vector<std::unique_ptr<Geometry>>& input)
     {
-        std::vector<std::unique_ptr<Geometry>> actual = CoverageSimplifier::simplify(input, 0);
+        std::vector<std::unique_ptr<Geometry>> actual = CoverageSimplifier::simplify(input, 0, nullptr);
 
         // std::cout << w.write(*input[0]) << std::endl;
         // std::cout << w.write(*input[1]) << std::endl;
@@ -43,8 +47,16 @@ struct test_coveragesimplifier_data {
         double tolerance,
         const std::vector<std::unique_ptr<Geometry>>& expected)
     {
-        std::vector<std::unique_ptr<Geometry>> actual = CoverageSimplifier::simplify(input, tolerance);
+        double lastRatio = 0.0;
+        geos::util::ProgressFunction myProgress = [&lastRatio](double ratio, const char*)
+        {
+            ensure("ratio >= lastRatio", ratio >= lastRatio);
+            lastRatio = ratio;
+            return true;
+        };
+        std::vector<std::unique_ptr<Geometry>> actual = CoverageSimplifier::simplify(input, tolerance, &myProgress);
         checkArrayEqual(expected, actual);
+        ensure("lastRatio == 1.0", lastRatio == 1.0);
     }
 
     void checkResultInner(
@@ -52,7 +64,7 @@ struct test_coveragesimplifier_data {
         double tolerance,
         const std::vector<std::unique_ptr<Geometry>>& expected)
     {
-        std::vector<std::unique_ptr<Geometry>> actual = CoverageSimplifier::simplifyInner(input, tolerance);
+        std::vector<std::unique_ptr<Geometry>> actual = CoverageSimplifier::simplifyInner(input, tolerance, nullptr);
         checkArrayEqual(expected, actual);
     }
 
@@ -473,7 +485,7 @@ void object::test<30> ()
         });
     try {
         std::vector<std::unique_ptr<Geometry>> result =
-        CoverageSimplifier::simplify(input, 10);
+        CoverageSimplifier::simplify(input, 10, nullptr);
     }
     catch (geos::util::IllegalArgumentException&) {
         ensure("caught IllegalArgumentException", true);
@@ -493,13 +505,28 @@ void object::test<31> ()
         });
     try {
         std::vector<std::unique_ptr<Geometry>> result =
-        CoverageSimplifier::simplify(input, 10);
+        CoverageSimplifier::simplify(input, 10, nullptr);
     }
     catch (geos::util::IllegalArgumentException&) {
         ensure("caught IllegalArgumentException", true);
         return;
     }
     ensure("did not throw IllegalArgumentException", false);
+}
+
+// Test GH-1366: M values are preserved
+template<>
+template<>
+void object::test<32> ()
+{
+    std::string wktInput = "POLYGON ZM ((0 0 0 0, 10 0 1 1, 10 10 2 2, 0 10 3 3, 0 0 0 0))";
+    std::string wktExpected = "POLYGON ZM ((0 0 0 0, 10 0 1 1, 10 10 2 2, 0 10 3 3, 0 0 0 0))"; // No simplification occurs with tolerance 0
+
+    std::vector<std::unique_ptr<Geometry>> input = readArray({ wktInput });
+    std::vector<std::unique_ptr<Geometry>> expected = readArray({ wktExpected });
+    std::vector<std::unique_ptr<Geometry>> actual = CoverageSimplifier::simplify(input, 0.0);
+
+    ensure_equals_exact_geometry_xyzm(actual[0].get(), expected[0].get(), 0.001);
 }
 
 

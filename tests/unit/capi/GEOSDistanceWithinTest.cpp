@@ -412,16 +412,43 @@ template<>
 template<>
 void object::test<32>()
 {
+    set_test_name("curved inputs");
+
     geom1_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
     geom2_ = fromWKT("LINESTRING (1 1.0001, 2 1)");
+
+    char ret = GEOSDistanceWithin(geom1_, geom2_, 0.1);
+    ensure_equals(ret, 1);
+}
+
+template<>
+template<>
+void object::test<33>()
+{
+    set_test_name("distance calculated in 2D only");
+
+    geom1_ = fromWKT("POINT ZM (0 0 1 2)");
+    geom2_ = fromWKT("POINT ZM (3 4 7 9)");
 
     ensure(geom1_);
     ensure(geom2_);
 
-    char ret = GEOSDistanceWithin(geom1_, geom2_, 0.1);
-    ensure_equals("curved geometry not supported", ret, 2);
+    ensure_equals(GEOSDistanceWithin(geom1_, geom2_, 5.0000001), 1);
 }
 
 
+
+template<>
+template<>
+void object::test<34>() {
+    set_test_name("lines touching at endpoint");
+
+    testGEOSDistanceWithin(
+        "LINESTRING (0 -80, 64 -48)",
+        "LINESTRING (64 -48, 0 -0.1)",
+        0.0,
+        1
+    );
+}
 
 } // namespace tut

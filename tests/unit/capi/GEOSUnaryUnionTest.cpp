@@ -5,6 +5,7 @@
 // geos
 #include <geos_c.h>
 // std
+#include <algorithm>
 #include <cstring>
 
 #include "capi_test_utils.h"
@@ -219,14 +220,133 @@ template<>
 template<>
 void object::test<12>()
 {
-    input_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
+    set_test_name("curved dim=1 inputs -> CompoundCurve");
 
-    ensure(input_);
+    input_ = fromWKT("MULTICURVE (CIRCULARSTRING (-5 0, 0 5, 5 0), (5 0, 5 3))");
 
     result_ = GEOSUnaryUnion(input_);
-    ensure("curved geometry not supported", result_ == nullptr);
+    ensure(result_);
+
+    expected_ = fromWKT("COMPOUNDCURVE (CIRCULARSTRING (-5 0, 0 5, 5 0), (5 0, 5 3))");
+    ensure_geometry_equals(result_, expected_);
 }
 
+template<>
+template<>
+void object::test<13>()
+{
+    set_test_name("progress callback invoked (cascaded union)");
+    useContext();
+
+    std::vector<GEOSGeometry*> geoms;
+    for (int i = 0; i < 10; i++) {
+        GEOSGeometry* pt = GEOSGeom_createPointFromXY_r(ctxt_, static_cast<double>(i), static_cast<double>(i));
+        GEOSGeometry* circle = GEOSBuffer_r(ctxt_, pt, 3, 8);
+        geoms.push_back(circle);
+        GEOSGeom_destroy_r(ctxt_, pt);
+    }
+    input_ = GEOSGeom_createCollection_r(ctxt_, GEOS_GEOMETRYCOLLECTION, geoms.data(), static_cast<unsigned>(geoms.size()));
+
+    std::vector<double> fracs;
+
+    auto progress = [](double f, const char*, void* userData) {
+        static_cast<std::vector<double>*>(userData)->push_back(f);
+    };
+
+    GEOSContext_setProgressCallback_r(ctxt_, progress, &fracs);
+    result_ = GEOSUnaryUnion_r(ctxt_, input_);
+
+    ensure(fracs.size() > 3); // arbitrary
+
+    // progress reported in-order
+    ensure(std::is_sorted(fracs.begin(), fracs.end()));
+
+    // no duplicate progress values
+    ensure(std::adjacent_find(fracs.begin(), fracs.end()) == fracs.end());
+}
+
+template<>
+template<>
+void object::test<14>() {
+    set_test_name("progress callback invoked (input already unioned)");
+    useContext();
+
+    input_ = fromWKT("POINT (1 1)");
+
+    std::vector<double> fracs;
+
+    auto progress = [](double f, const char*, void* userData) {
+        static_cast<std::vector<double>*>(userData)->push_back(f);
+    };
+
+    GEOSContext_setProgressCallback_r(ctxt_, progress, &fracs);
+    result_ = GEOSUnaryUnion_r(ctxt_, input_);
+
+    ensure_equals(fracs.size(), 1u);
+    ensure_equals(fracs[0], 1.0);
+}
+
+template<>
+template<>
+void object::test<15>()
+{
+    set_test_name("curved polygonal inputs");
+
+    input_ = fromWKT("MULTISURFACE (CURVEPOLYGON (COMPOUNDCURVE ((5 0, 0 0, 0 5, 5 5), CIRCULARSTRING (5 5, 2.5 2.5, 5 0))), CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (5 0, 1.5 2.5, 5 5), (5 5, 10 5, 10 0, 5 0))))");
+
+    result_ = GEOSUnaryUnion(input_);
+    ensure(result_);
+
+    expected_ = fromWKT("CURVEPOLYGON (COMPOUNDCURVE ((0 0, 0 5, 3.2857142857 5), CIRCULARSTRING (3.2857142857 5, 4.1428571429 5.1428571429, 5 5), (5 5, 10 5, 10 0, 5 0), CIRCULARSTRING (5 0, 4.1428571429 -0.1428571429, 3.2857142857 0), (3.2857142857 0, 0 0)))");
+    ensure_geometry_equals(result_, expected_, 1e-6);
+}
+
+template<>
+template<>
+void object::test<16>()
+{
+    set_test_name("curved dim=1 inputs -> MultiCurve");
+
+    input_ = fromWKT("MULTICURVE (CIRCULARSTRING (-5 0, 0 5, 5 0), (0 0, 5 5))");
+
+    result_ = GEOSUnaryUnion(input_);
+    ensure(result_);
+
+    expected_ = fromWKT("MULTICURVE (CIRCULARSTRING (3.5355339059 3.5355339059, 4.6193976626 1.9134171618, 5 0), CIRCULARSTRING (-5 0, -1.9134171618 4.6193976626, 3.5355339059 3.5355339059), (3.5355339059 3.5355339059, 5 5), (0 0, 3.5355339059 3.5355339059))");
+    ensure_geometry_equals(result_, expected_, 1e-6);
+}
+
+template<>
+template<>
+void object::test<17>()
+{
+    set_test_name("curved input is not linearized when CurveToLineParams registered with a context");
+    useContext();
+
+    input_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
+
+    GEOSCurveToLineParams_setMaxStepDegrees_r(ctxt_, curveToLineParams_, 45);
+    GEOSContext_setCurveToLineParams_r(ctxt_, curveToLineParams_);
+
+    result_ = GEOSUnaryUnion_r(ctxt_, input_);
+
+    ensure_geometry_equals(result_, input_, 1e-8);
+}
+
+template<>
+template<>
+void object::test<18>()
+{
+    set_test_name("CircularString-only dim=1 inputs");
+
+    input_ = fromWKT("MULTICURVE (CIRCULARSTRING (0 0, 1 1, 2 0), CIRCULARSTRING (2 0, 3 -1, 4 0))");
+
+    result_ = GEOSUnaryUnion(input_);
+    ensure(result_);
+
+    expected_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0, 3 -1, 4 0)");
+    ensure_geometry_equals(result_, expected_, 1e-8);
+}
 
 } // namespace tut
 

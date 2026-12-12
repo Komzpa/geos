@@ -58,5 +58,36 @@ void object::test<3>()
     ensure("curved geometry not supported", result_ == nullptr);
 }
 
-} // namespace tut
+template<>
+template<>
+void object::test<4>()
+{
+    set_test_name("LINESTRING ZM");
 
+    input_ = fromWKT("LINESTRING ZM (0 0 5 8, 1 1 6 2, 2 0 7 9)");
+    ensure(input_);
+
+    result_ = GEOSTopologyPreserveSimplify(input_, 2);
+    ensure(result_);
+
+    expected_ = fromWKT("LINESTRING Z (0 0 5, 2 0 7)");
+    ensure_geometry_equals_identical(result_, expected_);
+}
+
+template<>
+template<>
+void object::test<5>()
+{
+    set_test_name("MultiPolygon with rings collapsed to lines gives a GeometryCollection");
+
+    input_ = fromWKT("MULTIPOLYGON (((0 0, 1 1, 0 0)), ((10 10, 11 11, 10 10), (0 0, 30 0, 30 30, 0 30, 0 0)))");
+
+    result_ = GEOSTopologyPreserveSimplify(input_, 0);
+    ensure(result_);
+
+    // Not a MultiLineString with a MultiLineString element
+    ensure_equals(GEOSGeomTypeId(result_), GEOS_GEOMETRYCOLLECTION);
+    ensure_equals(toWKT(result_), "GEOMETRYCOLLECTION (LINESTRING (0 0, 1 1, 0 0), MULTILINESTRING ((10 10, 11 11, 10 10), (0 0, 30 0, 30 30, 0 30, 0 0)))");
+}
+
+} // namespace tut

@@ -19,6 +19,7 @@
 
 #include <geos/algorithm/BoundaryNodeRule.h>
 #include <geos/algorithm/LineIntersector.h>
+#include <geos/geom/CompoundCurve.h>
 #include <geos/geom/Coordinate.h>
 #include <geos/geom/Geometry.h>
 #include <geos/geom/GeometryCollection.h>
@@ -128,8 +129,13 @@ IsSimpleOp::computeSimple(const Geometry& geom)
             return isSimplePolygonal(geom);
         case GEOS_GEOMETRYCOLLECTION:
             return isSimpleGeometryCollection(geom);
-        case GEOS_CIRCULARSTRING:
         case GEOS_COMPOUNDCURVE:
+            if (!geom.hasCurvedComponents()) {
+                return isSimpleLinearGeometry(geom);
+            } else {
+                throw util::UnsupportedOperationException("Curved types not supported in IsSimpleOp.");
+            }
+        case GEOS_CIRCULARSTRING:
         case GEOS_MULTICURVE:
         case GEOS_CURVEPOLYGON:
         case GEOS_MULTISURFACE:
@@ -216,7 +222,7 @@ IsSimpleOp::isSimpleLinearGeometry(const Geometry& geom)
     NonSimpleIntersectionFinder segInt(isClosedEndpointsInInterior, isFindAllLocations, nonSimplePts);
     MCIndexNoder noder;
     noder.setSegmentIntersector(&segInt);
-    noder.computeNodes(&segStringsBare);
+    noder.computeNodes(segStringsBare);
     if (segInt.hasIntersection()) {
         return false;
     }
@@ -224,15 +230,22 @@ IsSimpleOp::isSimpleLinearGeometry(const Geometry& geom)
 }
 
 /* private static */
-std::vector<std::unique_ptr<CoordinateSequence>>
+std::vector<std::shared_ptr<const CoordinateSequence>>
 IsSimpleOp::removeRepeatedPts(const Geometry& geom)
 {
-    std::vector<std::unique_ptr<CoordinateSequence>> coordseqs;
+    std::vector<std::shared_ptr<const CoordinateSequence>> coordseqs;
     for (std::size_t i = 0, sz = geom.getNumGeometries(); i < sz; i++) {
-        const LineString* line = dynamic_cast<const LineString*>(geom.getGeometryN(i));
-        if (line) {
-            auto ptsNoRepeat = RepeatedPointRemover::removeRepeatedPoints(line->getCoordinatesRO());
-            coordseqs.emplace_back(ptsNoRepeat.release());
+        const Curve* c = detail::down_cast<const Curve*>(geom.getGeometryN(i));
+        for (std::size_t j = 0; j < c->getNumCurves(); j++) {
+            const LineString* line = dynamic_cast<const LineString*>(c->getCurveN(j));
+            if (line) {
+                const auto& pts = line->getSharedCoordinates();
+                if (pts->hasRepeatedPoints()) {
+                    coordseqs.push_back(RepeatedPointRemover::removeRepeatedPoints(pts.get()));
+                } else {
+                    coordseqs.push_back(pts);
+                }
+            }
         }
     }
     return coordseqs;
@@ -240,12 +253,12 @@ IsSimpleOp::removeRepeatedPts(const Geometry& geom)
 
 /* private static */
 std::vector<std::unique_ptr<SegmentString>>
-IsSimpleOp::createSegmentStrings(std::vector<std::unique_ptr<CoordinateSequence>>& seqs)
+IsSimpleOp::createSegmentStrings(std::vector<std::shared_ptr<const CoordinateSequence>>& seqs)
 {
     std::vector<std::unique_ptr<SegmentString>> segStrings;
     for (auto& seq : seqs) {
         BasicSegmentString* bss = new BasicSegmentString(
-            seq.get(),
+            seq,
             nullptr);
         segStrings.emplace_back(static_cast<SegmentString*>(bss));
     }

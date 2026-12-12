@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <geos/geom/CircularArc.h>
+#include <geos/geom/LineString.h>
 #include <geos/geom/SimpleCurve.h>
 
 namespace geos {
@@ -23,12 +25,19 @@ class GEOS_DLL CircularString : public SimpleCurve {
 
 public:
     using SimpleCurve::SimpleCurve;
+    using SimpleCurve::apply_rw;
 
     friend class GeometryFactory;
 
     ~CircularString() override;
 
+    void apply_rw(const CoordinateFilter* filter) override;
+
+    void apply_rw(CoordinateSequenceFilter& filter) override;
+
     std::unique_ptr<CircularString> clone() const;
+
+    const std::vector<CircularArc>& getArcs() const;
 
     std::string getGeometryType() const override;
 
@@ -41,14 +50,23 @@ public:
         return true;
     }
 
+    bool hasCurvedTypes() const override
+    {
+        return true;
+    }
+
     bool isCurved() const override {
         return true;
     }
+
+    void normalize() override;
 
     std::unique_ptr<CircularString> reverse() const
     {
         return std::unique_ptr<CircularString>(reverseImpl());
     }
+
+    std::unique_ptr<Curve> getCurved(const algorithm::LineToCurveParams&) const;
 
 protected:
 
@@ -56,6 +74,9 @@ protected:
     /// Constructs a CircularString taking ownership the
     /// given CoordinateSequence.
     CircularString(std::unique_ptr<CoordinateSequence>&& pts,
+                   const GeometryFactory& newFactory);
+
+    CircularString(const std::shared_ptr<const CoordinateSequence>& pts,
                    const GeometryFactory& newFactory);
 
     CircularString* cloneImpl() const override
@@ -66,17 +87,34 @@ protected:
     void geometryChangedAction() override
     {
         envelope = computeEnvelopeInternal(false);
+        arcs.clear();
     }
+
+    CircularString* getCurvedImpl(const algorithm::LineToCurveParams&) const override {
+        return cloneImpl();
+    }
+
+    LineString* getLinearizedImpl(const algorithm::CurveToLineParams&) const override;
 
     int
     getSortIndex() const override
     {
-        return SORTINDEX_LINESTRING;
+        return SORTINDEX_CIRCULARSTRING;
     };
 
     CircularString* reverseImpl() const override;
 
     void validateConstruction();
+
+private:
+    void createArcs() const;
+
+    void normalizeClosed();
+
+    /// Arcs describing `points`, created on demand by getArcs(). They refer to
+    /// positions in `points` (or, in a copy, to copies of the points of the
+    /// original) and must be cleared whenever `points` is replaced or modified.
+    mutable std::vector<CircularArc> arcs;
 
 };
 

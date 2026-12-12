@@ -106,7 +106,11 @@ CoverageCleaner::CoverageCleaner(std::vector<const Geometry*>& p_coverage)
     : coverage(p_coverage)
     , geomFactory(p_coverage.empty() ? nullptr : coverage[0]->getFactory())
     , snappingDistance(computeDefaultSnappingDistance(p_coverage))
-{}
+{
+    for (const auto& geom : coverage) {
+        util::ensureNoCurvedTypes(geom);
+    }
+}
 
 
 /* public */
@@ -384,13 +388,13 @@ CoverageCleaner::polygonize(const Geometry* cleanEdges)
 /* public static */
 std::unique_ptr<Geometry>
 CoverageCleaner::toGeometry(
-    std::vector<SegmentString*>& segStrings,
+    std::vector<std::unique_ptr<SegmentString>>& segStrings,
     const GeometryFactory* geomFact)
 {
     std::vector<std::unique_ptr<LineString>> lines;
-    for (SegmentString* ss : segStrings) {
-        auto cs = ss->getCoordinates()->clone();
-        std::unique_ptr<LineString> line = geomFact->createLineString(std::move(cs));
+    for (auto& ss : segStrings) {
+        const auto& cs = ss->getCoordinates();
+        std::unique_ptr<LineString> line = geomFact->createLineString(cs);
         lines.emplace_back(line.release());
     }
     if (lines.size() == 1) return lines[0]->clone();
@@ -419,16 +423,13 @@ CoverageCleaner::node(std::vector<const Geometry*>& p_coverage, double p_snapDis
     }
 
     SnappingNoder noder(p_snapDistance);
-    noder.computeNodes(&segs);
-    std::unique_ptr<std::vector<SegmentString*>> nodedSegStrings(noder.getNodedSubstrings());
+    noder.computeNodes(segs);
+    auto nodedSegStrings= noder.getNodedSubstrings();
     for (auto* ss : segs) {
         delete ss;
     }
 
-    auto result = toGeometry(*nodedSegStrings, geomFactory);
-    for (SegmentString* ss : *nodedSegStrings) {
-        delete ss;
-    }
+    auto result = toGeometry(nodedSegStrings, geomFactory);
 
     return result;
 }

@@ -120,14 +120,37 @@ template<>
 void object::test<5>
 ()
 {
+    set_test_name("curved inputs");
+    useContext();
+
     input_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
     ensure(input_);
 
-    GEOSGeometry* center;
     double radius;
-    result_ = GEOSMinimumBoundingCircle(input_, &radius, &center);
+    result_ = GEOSMinimumBoundingCircle_r(ctxt_, input_, &radius, &geom1_);
     ensure("curved geometry not supported", result_ == nullptr);
+
+    useCurveConversion();
+    result_ = GEOSMinimumBoundingCircle_r(ctxt_, input_, &radius, &geom1_);
+    ensure(result_);
+
+    ensure_equals(GEOSGeomTypeId_r(ctxt_, result_), GEOS_POLYGON);
 }
+
+template<>
+template<>
+void object::test<6>
+()
+{
+    set_test_name("https://github.com/libgeos/geos/issues/1072");
+
+    geom1_ =  fromWKT("LINESTRING(7777777777777777770 7777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777770 1, 1 7 1,-2 1 2)");
+    geom2_ =  GEOSSingleSidedBuffer(geom1_, 1.0, 64, 1, 1.0, 1);
+    result_ =  GEOSMinimumBoundingCircle(geom2_, NULL, NULL);
+
+    // no segfault
+}
+
 
 } // namespace tut
 

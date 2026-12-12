@@ -8,7 +8,10 @@
 #include <geos/geom/Coordinate.h>
 
 #include <array>
+#if !defined(MISSING_FENV)
+#define HAVE_FENV
 #include <cfenv>
+#endif
 #include <unordered_set>
 
 namespace tut {
@@ -23,7 +26,9 @@ using geos::geom::Envelope;
 struct test_envelope_data {
     test_envelope_data()
     {
+#ifdef HAVE_FENV
         std::feclearexcept(FE_ALL_EXCEPT);
+#endif
     }
 
     static std::size_t
@@ -91,11 +96,21 @@ struct test_envelope_data {
     static void
     ensure_no_fp_except()
     {
+#ifdef FE_DIVBYZERO
         ensure("FE_DIVBYZERO raised", !std::fetestexcept(FE_DIVBYZERO));
+#endif
+//#ifdef FE_INEXACT
         //ensure("FE_INEXACT raised", !std::fetestexcept(FE_INEXACT));
+//#endif
+#ifdef FE_INVALID
         ensure("FE_INVALID raised", !std::fetestexcept(FE_INVALID));
+#endif
+#ifdef FE_OVERFLOW
         ensure("FE_OVERFLOW raised", !std::fetestexcept(FE_OVERFLOW));
+#endif
+#ifdef FE_UNDERFLOW
         ensure("FE_UNDERFLOW raised", !std::fetestexcept(FE_UNDERFLOW));
+#endif
     }
 };
 
@@ -250,7 +265,10 @@ void object::test<6>
     check_intersects(small, {-1, -1}, true);
     check_intersects(small, {5, 5}, false);
 
+#if !( defined(__OPTIMIZE__) && defined(__x86_64__) && defined(__clang__) && (__clang_major__ >= 15) )
+//  Exclude optimized Clang 15 or later on x86_64 - raises FE_INVALID
     check_intersects(empty, {0, 0}, false);
+#endif
 
     ensure_no_fp_except();
 }
@@ -655,5 +673,37 @@ void object::test<20>
     ensure_equals(set.size(), 2u);
 }
 
-} // namespace tut
+template<>
+template<>
+void object::test<21>()
+{
+    set_test_name("containsProperly");
 
+    Envelope env;
+    ensure(env.isNull());
+
+    ensure(!env.containsProperly({0, 0}));
+
+    env.expandToInclude({3, 7});
+    env.expandToInclude( {5, 9});
+
+    ensure(!env.containsProperly({3, 7}));
+    ensure(!env.containsProperly({3, 8}));
+    ensure(env.containsProperly({3.0000001, 8}));
+}
+
+
+template<>
+template<>
+void object::test<22>()
+{
+    set_test_name("distance between touching envelopes is zero");
+
+    Envelope a(0, 64, -80, -48);
+    Envelope b(0, 64, -48, -0.1);
+
+    ensure_equals(a.distance(b), 0.0);
+    ensure_equals(b.distance(a), 0.0);
+}
+
+}

@@ -18,14 +18,16 @@
  *
  **********************************************************************/
 
+#include <geos/algorithm/LineToCurveParams.h>
 #include <geos/geomgraph/GeometryGraph.h>
 #include <geos/geom/GeometryFactory.h>
+#include <geos/geom/MultiCurve.h>
 #include <geos/geom/MultiLineString.h>
 #include <geos/operation/BoundaryOp.h>
 #include <geos/util.h>
 
 #include <vector>
-#include <cassert>
+
 
 using geos::geom::GeometryFactory;
 using geos::geom::MultiLineString;
@@ -43,7 +45,26 @@ MultiLineString::MultiLineString(std::vector<std::unique_ptr<LineString>> && new
 MultiLineString::MultiLineString(std::vector<std::unique_ptr<Geometry>> && newLines,
                                  const GeometryFactory& factory)
         : GeometryCollection(std::move(newLines), factory)
-{}
+{
+    for (const auto& geom : geometries) {
+        const auto typeId = geom->getGeometryTypeId();
+        if (typeId != GEOS_LINESTRING && typeId != GEOS_LINEARRING) {
+            throw util::IllegalArgumentException("All elements of MultiLineString must be a LineString");
+        }
+    }
+}
+
+MultiLineString::MultiLineString(std::vector<std::unique_ptr<Curve>> && newLines,
+                                 const GeometryFactory& factory)
+        : GeometryCollection(std::move(newLines), factory)
+{
+    for (const auto& g : geometries) {
+        if (g->getGeometryTypeId() != GEOS_LINESTRING) {
+            throw util::IllegalArgumentException("MultiLineString must only contain LineStrings");
+        }
+    }
+}
+
 
 Dimension::DimensionType
 MultiLineString::getDimension() const
@@ -92,6 +113,31 @@ GeometryTypeId
 MultiLineString::getGeometryTypeId() const
 {
     return GEOS_MULTILINESTRING;
+}
+
+GeometryCollection*
+MultiLineString::getCurvedImpl(const algorithm::LineToCurveParams& params) const
+{
+    std::vector<std::unique_ptr<Geometry>> curvedGeoms(geometries.size());
+
+    bool hasCurves = false;
+
+    for (std::size_t i = 0; i < geometries.size(); i++) {
+        curvedGeoms[i] = detail::down_cast<Curve*>(geometries[i].get())->getCurved(params);
+        hasCurves |= curvedGeoms[i]->hasCurvedComponents();
+    }
+
+    if (hasCurves) {
+        return getFactory()->createMultiCurve(std::move(curvedGeoms)).release();
+    }
+
+    return getFactory()->createMultiLineString(std::move(curvedGeoms)).release();
+}
+
+MultiLineString*
+MultiLineString::getLinearizedImpl(const algorithm::CurveToLineParams&) const
+{
+    return cloneImpl();
 }
 
 MultiLineString*

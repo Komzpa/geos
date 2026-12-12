@@ -3,6 +3,7 @@
 
 // tut
 #include <tut/tut.hpp>
+#include <tut/tut_macros.hpp>
 #include <utility.h>
 // geos
 #include <geos/geom/GeometryFactory.h>
@@ -22,6 +23,8 @@
 #include <geos/util/IllegalArgumentException.h>
 #include <geos/util.h>
 // std
+#include <string>
+#include <utility>
 #include <vector>
 #include <cstring> // std::size_t
 
@@ -1092,24 +1095,147 @@ void object::test<33>
     //inform("Test not implemented!");
 }
 
-// Test of buildGeometry(std::vector<Geometry*>* geoms) const
 template<>
 template<>
 void object::test<34>
 ()
 {
-    // TODO - mloskot
-    //inform("Test not implemented!");
+    set_test_name("GeometryFactory::buildGeometry(std::vector<std::unique_ptr<Geometry>>&&)");
+
+    auto line = reader_.read("LINESTRING(0 0, 10 10)");
+    auto point = reader_.read("POINT (3 2)");
+    auto poly = reader_.read("POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))");
+    auto circstring = reader_.read("CIRCULARSTRING(0 0, 1 1, 2 0)");
+    auto curvepoly = reader_.read("CURVEPOLYGON(COMPOUNDCURVE(CIRCULARSTRING(0 0, 1 1, 2 0), (2 0, 0 0)))");
+
+    // GeometryCollection
+    {
+        std::vector<std::unique_ptr<Geometry>> geoms;
+        geoms.push_back(line->clone());
+        geoms.push_back(point->clone());
+        ensure_equals(factory_->buildGeometry(std::move(geoms))->getGeometryTypeId(), geos::geom::GEOS_GEOMETRYCOLLECTION);
+    }
+
+    // MultiPoint
+    {
+        std::vector<std::unique_ptr<Geometry>> geoms;
+        geoms.push_back(point->clone());
+        geoms.push_back(point->clone());
+        ensure_equals(factory_->buildGeometry(std::move(geoms))->getGeometryTypeId(), geos::geom::GEOS_MULTIPOINT);
+    }
+
+    // MultiCurve
+    {
+        std::vector<std::unique_ptr<Geometry>> geoms;
+        geoms.push_back(line->clone());
+        geoms.push_back(circstring->clone());
+        ensure_equals(factory_->buildGeometry(std::move(geoms))->getGeometryTypeId(), geos::geom::GEOS_MULTICURVE);
+    }
+
+    // MultiCurve (2)
+    {
+        std::vector<std::unique_ptr<Geometry>> geoms;
+        geoms.push_back(reader_.read("LINESTRING (3 3, 4 4)"));
+        geoms.push_back(reader_.read("COMPOUNDCURVE((0 0, 1 1, 2 0))"));
+
+        auto g = factory_->buildGeometry(std::move(geoms));
+        ensure_equals(g->getGeometryTypeId(), geos::geom::GEOS_MULTICURVE);
+        ensure_equals(g->getNumGeometries(), 2u);
+    }
+
+    // MultiLineString
+    {
+        std::vector<std::unique_ptr<Geometry>> geoms;
+        geoms.push_back(line->clone());
+        geoms.push_back(line->clone());
+        ensure_equals(factory_->buildGeometry(std::move(geoms))->getGeometryTypeId(), geos::geom::GEOS_MULTILINESTRING);
+    }
+
+    // MultiPolygon
+    {
+        std::vector<std::unique_ptr<Geometry>> geoms;
+        geoms.push_back(poly->clone());
+        geoms.push_back(poly->clone());
+        ensure_equals(factory_->buildGeometry(std::move(geoms))->getGeometryTypeId(), geos::geom::GEOS_MULTIPOLYGON);
+    }
+
+    // MultiSurface
+    {
+        std::vector<std::unique_ptr<Geometry>> geoms;
+        geoms.push_back(poly->clone());
+        geoms.push_back(curvepoly->clone());
+        ensure_equals(factory_->buildGeometry(std::move(geoms))->getGeometryTypeId(), geos::geom::GEOS_MULTISURFACE);
+    }
+
+    // MultiSurface (2)
+    {
+        std::vector<std::unique_ptr<Geometry>> geoms;
+        geoms.push_back(poly->clone());
+        geoms.push_back(reader_.read("CURVEPOLYGON ((100 100, 200 100, 200 200, 100 100))"));
+        ensure_equals(factory_->buildGeometry(std::move(geoms))->getGeometryTypeId(), geos::geom::GEOS_MULTISURFACE);
+    }
 }
 
-// Test of buildGeometry(const std::vector<Geometry*>& geoms)
 template<>
 template<>
 void object::test<35>
 ()
 {
-    // TODO - mloskot
-    //inform("Test not implemented!");
+    set_test_name("GeometryFactory::buildGeometry(const std::vector<const Geometry*>&)");
+
+    auto line = reader_.read("LINESTRING(0 0, 10 10)");
+    auto point = reader_.read("POINT (3 2)");
+    auto poly = reader_.read("POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))");
+    auto circstring = reader_.read("CIRCULARSTRING(0 0, 1 1, 2 0)");
+    auto curvepoly = reader_.read("CURVEPOLYGON(COMPOUNDCURVE(CIRCULARSTRING(0 0, 1 1, 2 0), (2 0, 0 0)))");
+
+    // GeometryCollection
+    {
+        std::vector<const Geometry*> geoms;
+        geoms.push_back(line.get());
+        geoms.push_back(point.get());
+        ensure_equals(factory_->buildGeometry(geoms)->getGeometryTypeId(), geos::geom::GEOS_GEOMETRYCOLLECTION);
+    }
+
+    // MultiPoint
+    {
+        std::vector<const Geometry*> geoms;
+        geoms.push_back(point.get());
+        geoms.push_back(point.get());
+        ensure_equals(factory_->buildGeometry(geoms)->getGeometryTypeId(), geos::geom::GEOS_MULTIPOINT);
+    }
+
+    // MultiCurve
+    {
+        std::vector<const Geometry*> geoms;
+        geoms.push_back(line.get());
+        geoms.push_back(circstring.get());
+        ensure_equals(factory_->buildGeometry(geoms)->getGeometryTypeId(), geos::geom::GEOS_MULTICURVE);
+    }
+
+    // MultiLineString
+    {
+        std::vector<const Geometry*> geoms;
+        geoms.push_back(line.get());
+        geoms.push_back(line.get());
+        ensure_equals(factory_->buildGeometry(geoms)->getGeometryTypeId(), geos::geom::GEOS_MULTILINESTRING);
+    }
+
+    // MultiPolygon
+    {
+        std::vector<const Geometry*> geoms;
+        geoms.push_back(poly.get());
+        geoms.push_back(poly.get());
+        ensure_equals(factory_->buildGeometry(geoms)->getGeometryTypeId(), geos::geom::GEOS_MULTIPOLYGON);
+    }
+
+    // MultiSurface
+    {
+        std::vector<const Geometry*> geoms;
+        geoms.push_back(poly.get());
+        geoms.push_back(curvepoly.get());
+        ensure_equals(factory_->buildGeometry(geoms)->getGeometryTypeId(), geos::geom::GEOS_MULTISURFACE);
+    }
 }
 
 // Test of
@@ -1314,7 +1440,270 @@ void object::test<41>
     g2 = reader_.read("MULTIPOINT((1 1))");
     ensure_equals_geometry(g2.get(), mg1.get());
     ensure_equals_geometry(g2.get(), mg2.get());
+
+    // CircularString
+    {
+        auto cs = factory_->createEmpty(geos::geom::GEOS_CIRCULARSTRING);
+        ensure_equals(cs->getGeometryTypeId(), geos::geom::GEOS_CIRCULARSTRING);
+        ensure_equals(factory_->createMulti(std::move(cs))->getGeometryTypeId(), geos::geom::GEOS_MULTICURVE);
+    }
+
+    // CompoundCurve
+    {
+        auto cc = factory_->createEmpty(geos::geom::GEOS_COMPOUNDCURVE);
+        ensure_equals(cc->getGeometryTypeId(), geos::geom::GEOS_COMPOUNDCURVE);
+        ensure_equals(factory_->createMulti(std::move(cc))->getGeometryTypeId(), geos::geom::GEOS_MULTICURVE);
+    }
+
+    // CurvePolygon
+    {
+        auto cp = factory_->createEmpty(geos::geom::GEOS_CURVEPOLYGON);
+        ensure_equals(cp->getGeometryTypeId(), geos::geom::GEOS_CURVEPOLYGON);
+        ensure_equals(factory_->createMulti(std::move(cp))->getGeometryTypeId(), geos::geom::GEOS_MULTISURFACE);
+    }
+
+    // MultiCurve
+    {
+        auto mc = factory_->createEmpty(geos::geom::GEOS_MULTICURVE);
+        ensure_equals(mc->getGeometryTypeId(), geos::geom::GEOS_MULTICURVE);
+        ensure_equals(factory_->createMulti(std::move(mc))->getGeometryTypeId(), geos::geom::GEOS_MULTICURVE);
+    }
+
+    // MultiSurface
+    {
+        auto ms = factory_->createEmpty(geos::geom::GEOS_MULTISURFACE);
+        ensure_equals(ms->getGeometryTypeId(), geos::geom::GEOS_MULTISURFACE);
+        ensure_equals(factory_->createMulti(std::move(ms))->getGeometryTypeId(), geos::geom::GEOS_MULTISURFACE);
+    }
 }
 
+template<>
+template<>
+void object::test<42>
+() {
+    set_test_name("createSurface");
+    using geos::geom::GEOS_POLYGON;
+    using geos::geom::GEOS_CURVEPOLYGON;
+    using geos::geom::Curve;
+
+    // LinearRing
+    {
+        auto shell = reader_.read<Curve>("LINEARRING (0 0, 1 0, 1 1, 0 0)");
+        ensure_equals(factory_->createSurface(std::move(shell))->getGeometryTypeId(), GEOS_POLYGON);
+    }
+
+    // LineString
+    {
+        auto shell = reader_.read<Curve>("LINESTRING (0 0, 1 0, 1 1, 0 0)");
+        ensure_equals(factory_->createSurface(std::move(shell))->getGeometryTypeId(), GEOS_CURVEPOLYGON);
+    }
+
+    // CompoundCurve, linear
+    {
+        auto shell = reader_.read<Curve>("COMPOUNDCURVE ((0 0, 1 0, 1 1, 0 0))");
+        ensure_equals(factory_->createSurface(std::move(shell))->getGeometryTypeId(), GEOS_CURVEPOLYGON);
+    }
+
+    // CircularString
+    {
+        auto shell = reader_.read<Curve>("CIRCULARSTRING (-1 0, 0 1, 1 0, 0 -1, -1 0)");
+        ensure_equals(factory_->createSurface(std::move(shell))->getGeometryTypeId(), GEOS_CURVEPOLYGON);
+    }
+
+    // CompoundCurve, curved
+    {
+        auto shell = reader_.read<Curve>("COMPOUNDCURVE (CIRCULARSTRING (0 0, 1 1, 2 0), (2 0, 0 0))");
+        ensure_equals(factory_->createSurface(std::move(shell))->getGeometryTypeId(), GEOS_CURVEPOLYGON);
+    }
+
+    // LinearRing shell, LinearRing hole
+    {
+        auto shell = reader_.read<Curve>("LINEARRING (0 0, 10 0, 10 10, 0 10, 0 0)");
+        auto hole = reader_.read<Curve>("LINEARRING (5 5, 7 5, 7 7, 5 7, 5 5)");
+        std::vector<std::unique_ptr<Curve>> holes;
+        holes.push_back(std::move(hole));
+        ensure_equals(factory_->createSurface(std::move(shell), std::move(holes))->getGeometryTypeId(), GEOS_POLYGON);
+    }
+
+    // LinearRing shell, CompoundCurve hole
+    {
+        auto shell = reader_.read<Curve>("LINEARRING (0 0, 10 0, 10 10, 0 10, 0 0)");
+        auto hole = reader_.read<Curve>("COMPOUNDCURVE ((5 5, 7 5, 7 7, 5 7, 5 5))");
+        std::vector<std::unique_ptr<Curve>> holes;
+        holes.push_back(std::move(hole));
+        ensure_equals(factory_->createSurface(std::move(shell), std::move(holes))->getGeometryTypeId(), GEOS_CURVEPOLYGON);
+    }
+
+}
+
+template<>
+template<>
+void object::test<43>()
+{
+    set_test_name("buildGeometry with Curve vector");
+
+    {
+        std::vector<std::unique_ptr<geos::geom::Curve>> curves;
+        curves.push_back(reader_.read<geos::geom::Curve>("LINESTRING(0 0, 10 10)"));
+
+        auto g = factory_->buildGeometry(std::move(curves));
+        ensure_equals(g->getGeometryTypeId(), geos::geom::GEOS_LINESTRING);
+    }
+
+    {
+        std::vector<std::unique_ptr<geos::geom::Curve>> curves;
+        curves.push_back(reader_.read<geos::geom::Curve>("LINESTRING(0 0, 10 10)"));
+        curves.push_back(reader_.read<geos::geom::Curve>("LINESTRING(10 10, 20 20)"));
+
+        auto g = factory_->buildGeometry(std::move(curves));
+        ensure_equals(g->getGeometryTypeId(), geos::geom::GEOS_MULTILINESTRING);
+        ensure_equals(g->getNumGeometries(), 2u);
+    }
+
+    {
+        std::vector<std::unique_ptr<geos::geom::Curve>> curves;
+        curves.push_back(reader_.read<geos::geom::Curve>("CIRCULARSTRING(0 0, 1 1, 2 0)"));
+
+        auto g = factory_->buildGeometry(std::move(curves));
+        ensure_equals(g->getGeometryTypeId(), geos::geom::GEOS_CIRCULARSTRING);
+    }
+
+    {
+        std::vector<std::unique_ptr<geos::geom::Curve>> curves;
+        curves.push_back(reader_.read<geos::geom::Curve>("CIRCULARSTRING(0 0, 1 1, 2 0)"));
+        curves.push_back(reader_.read<geos::geom::Curve>("LINESTRING (3 3, 4 4)"));
+
+        auto g = factory_->buildGeometry(std::move(curves));
+        ensure_equals(g->getGeometryTypeId(), geos::geom::GEOS_MULTICURVE);
+        ensure_equals(g->getNumGeometries(), 2u);
+    }
+}
+
+template<>
+template<>
+void object::test<44>()
+{
+    set_test_name("buildGeometry returns a GeometryCollection when an element is a collection");
+
+    using geos::geom::Geometry;
+
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        { "POINT (1 1)", "MULTIPOINT ((2 2), (3 3))" },
+        { "LINESTRING (0 0, 1 1)", "MULTILINESTRING ((2 2, 3 3), (4 4, 5 5))" },
+        { "POLYGON ((0 0, 1 0, 1 1, 0 0))", "MULTIPOLYGON (((2 2, 3 2, 3 3, 2 2)))" },
+        { "LINESTRING (0 0, 1 1)", "GEOMETRYCOLLECTION (LINESTRING (2 2, 3 3))" },
+        { "CIRCULARSTRING (0 0, 1 1, 2 0)", "MULTICURVE ((2 2, 3 3))" },
+        { "POLYGON ((0 0, 1 0, 1 1, 0 0))", "MULTISURFACE (((2 2, 3 2, 3 3, 2 2)))" },
+    };
+
+    for (const auto& c : cases) {
+        auto single = reader_.read(c.first);
+        auto multi = reader_.read(c.second);
+
+        for (bool multiFirst : { false, true }) {
+            const Geometry* a = multiFirst ? multi.get() : single.get();
+            const Geometry* b = multiFirst ? single.get() : multi.get();
+
+            std::vector<std::unique_ptr<Geometry>> owned;
+            owned.push_back(a->clone());
+            owned.push_back(b->clone());
+            auto fromOwned = factory_->buildGeometry(std::move(owned));
+            ensure_equals(c.second, fromOwned->getGeometryTypeId(), geos::geom::GEOS_GEOMETRYCOLLECTION);
+            ensure_equals(c.second, fromOwned->getNumGeometries(), 2u);
+
+            std::vector<const Geometry*> borrowed{ a, b };
+            auto fromBorrowed = factory_->buildGeometry(borrowed);
+            ensure_equals(c.second, fromBorrowed->getGeometryTypeId(), geos::geom::GEOS_GEOMETRYCOLLECTION);
+            ensure_equals(c.second, fromBorrowed->getNumGeometries(), 2u);
+
+            auto fromIterators = factory_->buildGeometry(borrowed.begin(), borrowed.end());
+            ensure_equals(c.second, fromIterators->getGeometryTypeId(), geos::geom::GEOS_GEOMETRYCOLLECTION);
+            ensure_equals(c.second, fromIterators->getNumGeometries(), 2u);
+        }
+    }
+}
+
+template<>
+template<>
+void object::test<45>()
+{
+    set_test_name("createMultiPoint, createMultiLineString, createMultiPolygon reject elements of another type");
+
+    using geos::geom::Geometry;
+    using geos::util::IllegalArgumentException;
+
+    auto elements = [this](const std::string& wkt1, const std::string& wkt2) {
+        std::vector<std::unique_ptr<Geometry>> geoms;
+        geoms.push_back(reader_.read(wkt1));
+        geoms.push_back(reader_.read(wkt2));
+        return geoms;
+    };
+
+    ensure_THROW(factory_->createMultiPoint(elements("POINT (0 0)", "MULTIPOINT ((1 1))")), IllegalArgumentException);
+    ensure_THROW(factory_->createMultiPoint(elements("POINT (0 0)", "LINESTRING (0 0, 1 1)")), IllegalArgumentException);
+
+    ensure_THROW(factory_->createMultiLineString(elements("LINESTRING (0 0, 1 1)", "MULTILINESTRING ((2 2, 3 3))")), IllegalArgumentException);
+    ensure_THROW(factory_->createMultiLineString(elements("LINESTRING (0 0, 1 1)", "CIRCULARSTRING (0 0, 1 1, 2 0)")), IllegalArgumentException);
+    ensure_THROW(factory_->createMultiLineString(elements("LINESTRING (0 0, 1 1)", "POINT (0 0)")), IllegalArgumentException);
+
+    ensure_THROW(factory_->createMultiPolygon(elements("POLYGON ((0 0, 1 0, 1 1, 0 0))", "MULTIPOLYGON (((2 2, 3 2, 3 3, 2 2)))")), IllegalArgumentException);
+    ensure_THROW(factory_->createMultiPolygon(elements("POLYGON ((0 0, 1 0, 1 1, 0 0))", "CURVEPOLYGON ((2 2, 3 2, 3 3, 2 2))")), IllegalArgumentException);
+    ensure_THROW(factory_->createMultiPolygon(elements("POLYGON ((0 0, 1 0, 1 1, 0 0))", "LINESTRING (0 0, 1 1)")), IllegalArgumentException);
+
+    // createMultiPolygon(const std::vector<const Geometry*>&) clones into the checked constructor
+    auto poly = reader_.read("POLYGON ((0 0, 1 0, 1 1, 0 0))");
+    auto mpoly = reader_.read("MULTIPOLYGON (((2 2, 3 2, 3 3, 2 2)))");
+    std::vector<const Geometry*> borrowed{ poly.get(), mpoly.get() };
+    ensure_THROW(factory_->createMultiPolygon(borrowed), IllegalArgumentException);
+
+    // A LinearRing is a LineString
+    auto mls = factory_->createMultiLineString(elements("LINESTRING (0 0, 1 1)", "LINEARRING (2 2, 3 2, 3 3, 2 2)"));
+    ensure_equals(mls->getNumGeometries(), 2u);
+}
+
+template<>
+template<>
+void object::test<46>()
+{
+    set_test_name("buildGeometry(from, toofar) and buildGeometry(const std::vector<const Geometry*>&) give the same type");
+
+    using geos::geom::Geometry;
+    using geos::geom::GeometryTypeId;
+
+    struct Case {
+        std::string wkt1;
+        std::string wkt2;
+        GeometryTypeId type;
+    };
+
+    const std::vector<Case> cases = {
+        { "POINT (1 1)", "POINT (2 2)", geos::geom::GEOS_MULTIPOINT },
+        { "LINESTRING (0 0, 1 1)", "LINESTRING (2 2, 3 3)", geos::geom::GEOS_MULTILINESTRING },
+        { "LINESTRING (0 0, 1 1)", "LINEARRING (2 2, 3 2, 3 3, 2 2)", geos::geom::GEOS_MULTILINESTRING },
+        { "POLYGON ((0 0, 1 0, 1 1, 0 0))", "POLYGON ((2 2, 3 2, 3 3, 2 2))", geos::geom::GEOS_MULTIPOLYGON },
+        { "CIRCULARSTRING (0 0, 1 1, 2 0)", "CIRCULARSTRING (2 0, 3 1, 4 0)", geos::geom::GEOS_MULTICURVE },
+        { "COMPOUNDCURVE ((0 0, 1 1))", "COMPOUNDCURVE ((2 2, 3 3))", geos::geom::GEOS_MULTICURVE },
+        { "LINESTRING (0 0, 1 1)", "CIRCULARSTRING (2 0, 3 1, 4 0)", geos::geom::GEOS_MULTICURVE },
+        { "CURVEPOLYGON ((0 0, 1 0, 1 1, 0 0))", "CURVEPOLYGON ((2 2, 3 2, 3 3, 2 2))", geos::geom::GEOS_MULTISURFACE },
+        { "POLYGON ((0 0, 1 0, 1 1, 0 0))", "CURVEPOLYGON ((2 2, 3 2, 3 3, 2 2))", geos::geom::GEOS_MULTISURFACE },
+        { "MULTIPOINT ((0 0))", "MULTIPOINT ((2 2), (3 3))", geos::geom::GEOS_GEOMETRYCOLLECTION },
+        { "MULTIPOLYGON (((0 0, 1 0, 1 1, 0 0)))", "MULTIPOLYGON (((2 2, 3 2, 3 3, 2 2)))", geos::geom::GEOS_GEOMETRYCOLLECTION },
+        { "POINT (1 1)", "LINESTRING (2 2, 3 3)", geos::geom::GEOS_GEOMETRYCOLLECTION },
+    };
+
+    for (const auto& c : cases) {
+        auto g1 = reader_.read(c.wkt1);
+        auto g2 = reader_.read(c.wkt2);
+        std::vector<const Geometry*> geoms{ g1.get(), g2.get() };
+
+        auto fromVector = factory_->buildGeometry(geoms);
+        ensure_equals(c.wkt2, fromVector->getGeometryTypeId(), c.type);
+        ensure_equals(c.wkt2, fromVector->getNumGeometries(), 2u);
+
+        auto fromIterators = factory_->buildGeometry(geoms.begin(), geoms.end());
+        ensure_equals(c.wkt2, fromIterators->getGeometryTypeId(), c.type);
+        ensure_equals(c.wkt2, fromIterators->getNumGeometries(), 2u);
+    }
+}
 
 } // namespace tut
