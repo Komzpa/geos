@@ -12,13 +12,16 @@
  *
  **********************************************************************
  *
- * Last port: operation/distance/IndexedFacetDistance.java (f6187ee2 JTS-1.14)
+ * Last port: operation/distance/IndexedFacetDistance.java (aff11591)
  *
  **********************************************************************/
 
 #include <geos/geom/Coordinate.h>
+#include <geos/geom/CoordinateSequence.h>
 #include <geos/index/strtree/STRtree.h>
 #include <geos/operation/distance/IndexedFacetDistance.h>
+#include <geos/operation/distance/FacetSequence.h>
+#include <geos/util/GEOSException.h>
 
 using namespace geos::geom;
 using namespace geos::index::strtree;
@@ -27,7 +30,7 @@ namespace geos {
 namespace operation {
 namespace distance {
 
-/*public static*/
+/* public static */
 double
 IndexedFacetDistance::distance(const Geometry* g1, const Geometry* g2)
 {
@@ -35,9 +38,17 @@ IndexedFacetDistance::distance(const Geometry* g1, const Geometry* g2)
     return ifd.distance(g2);
 }
 
-/*public static*/
+/* public static */
+bool
+IndexedFacetDistance::isWithinDistance(const Geometry* g1, const Geometry* g2, double distance)
+{
+    IndexedFacetDistance ifd(g1);
+    return ifd.isWithinDistance(g2, distance);
+}
+
+/* public static */
 std::unique_ptr<CoordinateSequence>
-IndexedFacetDistance::nearestPoints(const geom::Geometry* g1, const geom::Geometry* g2)
+IndexedFacetDistance::nearestPoints(const Geometry* g1, const Geometry* g2)
 {
     IndexedFacetDistance dist(g1);
     return dist.nearestPoints(g2);
@@ -47,14 +58,31 @@ double
 IndexedFacetDistance::distance(const Geometry* g) const
 {
     auto tree2 = FacetSequenceTreeBuilder::build(g);
-    auto nearest = cachedTree->nearestNeighbour<FacetDistance>(*tree2);
-
-    if (!nearest.first) {
+    auto objs = cachedTree->nearestNeighbour<FacetDistance>(*tree2);
+    if (!objs.first || !objs.second) {
         throw util::GEOSException("Cannot calculate IndexedFacetDistance on empty geometries.");
     }
-
-    return nearest.first->distance(*nearest.second);
+    auto fs1 = static_cast<const FacetSequence*>(objs.first);
+    auto fs2 = static_cast<const FacetSequence*>(objs.second);
+    return fs1->distance(*fs2);
 }
+
+std::unique_ptr<geom::CoordinateSequence>
+IndexedFacetDistance::nearestPoints(const geom::Geometry* g) const
+{
+    auto tree2 = FacetSequenceTreeBuilder::build(g);
+    auto objs = cachedTree->nearestNeighbour<FacetDistance>(*tree2);
+    if (!objs.first || !objs.second) {
+        throw util::GEOSException("Cannot calculate IndexedFacetDistance on empty geometries.");
+    }
+    auto fs1 = static_cast<const FacetSequence*>(objs.first);
+    auto fs2 = static_cast<const FacetSequence*>(objs.second);
+    auto nearestPts = fs1->nearestLocations(*fs2);
+    std::unique_ptr<CoordinateSequence> cs(new CoordinateSequence());
+    cs->setPoints(nearestPts);
+    return cs;
+}
+
 
 bool
 IndexedFacetDistance::isWithinDistance(const Geometry* g, double maxDistance) const
@@ -80,29 +108,48 @@ IndexedFacetDistance::isWithinDistance(const Geometry* g, double maxDistance) co
     return cachedTree->isWithinDistance<FacetDistance>(*tree2, maxDistance);
 }
 
-std::vector<GeometryLocation>
-IndexedFacetDistance::nearestLocations(const geom::Geometry* g) const
+CoordinateSequenceLocation
+IndexedFacetDistance::nearestLocation(const geom::CoordinateXY& p) const
 {
-
-    auto tree2 = FacetSequenceTreeBuilder::build(g);
-    auto nearest = cachedTree->nearestNeighbour<FacetDistance>(*tree2);
-
-    if (!nearest.first) {
+    // JTS wraps p in a CoordinateArraySequence; GEOS CoordinateSequence is the equivalent.
+    CoordinateSequence seq{CoordinateXY(p.x, p.y)};
+    FacetSequence query(&seq, 0, 1);
+    FacetDistance itemDist;
+    const FacetSequence* nearest = cachedTree->nearestNeighbour<FacetDistance>(
+        *query.getEnvelope(), &query, itemDist);
+    if (!nearest) {
         throw util::GEOSException("Cannot calculate IndexedFacetDistance on empty geometries.");
     }
-
-    return nearest.first->nearestLocations(*nearest.second);
+    return nearest->nearestLocation(p);
 }
 
-std::unique_ptr<CoordinateSequence>
-IndexedFacetDistance::nearestPoints(const geom::Geometry* g) const
+geom::CoordinateXY
+IndexedFacetDistance::nearestPoint(const geom::CoordinateXY& p) const
 {
-    std::vector<GeometryLocation> minDistanceLocation = nearestLocations(g);
-    auto nearestPts = detail::make_unique<CoordinateSequence>(2u);
-    nearestPts->setAt(minDistanceLocation[0].getCoordinate(), 0);
-    nearestPts->setAt(minDistanceLocation[1].getCoordinate(), 1);
-    return nearestPts;
+    return nearestLocation(p).getCoordinate();
 }
+
+double
+IndexedFacetDistance::distance(const geom::CoordinateXY& p) const
+{
+    return p.distance(nearestPoint(p));
+}
+
+double
+IndexedFacetDistance::distance(const geom::CoordinateXY& p0, const geom::CoordinateXY& p1) const
+{
+    CoordinateSequence seq{CoordinateXY(p0.x, p0.y), CoordinateXY(p1.x, p1.y)};
+    FacetSequence query(&seq, 0, 2);
+    FacetDistance itemDist;
+    const FacetSequence* nearest = cachedTree->nearestNeighbour<FacetDistance>(
+        *query.getEnvelope(), &query, itemDist);
+    if (!nearest) {
+        throw util::GEOSException("Cannot calculate IndexedFacetDistance on empty geometries.");
+    }
+    auto locs = nearest->nearestLocations(query);
+    return locs[0].distance(locs[1]);
+}
+
 
 }
 }

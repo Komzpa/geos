@@ -24,10 +24,11 @@
 #include <geos/geom/GeometryFactory.h>
 #include <geos/geom/CoordinateSequence.h>
 #include <geos/geom/LineString.h>
+#include <geos/geom/util/CurveBuilder.h>
 #include <geos/util.h>
 
+#include <cmath>
 #include <vector>
-#include <cassert>
 
 
 using namespace geos::geom;
@@ -55,40 +56,76 @@ EdgeString::add(LineMergeDirectedEdge* directedEdge)
     directedEdges.push_back(directedEdge);
 }
 
-std::unique_ptr<CoordinateSequence>
-EdgeString::getCoordinates() const
+static void
+addCoordinates(geom::util::CurveBuilder& curveBuilder, const SimpleCurve* curve, bool forward)
+{
+    if (curve->isEmpty()) {
+        return;
+    }
+
+    const CoordinateSequence& srcCoords = *curve->getCoordinatesRO();
+    const bool isCurved = curve->getGeometryTypeId() == GEOS_CIRCULARSTRING;
+
+    curveBuilder.add(srcCoords, isCurved, forward);
+}
+
+std::unique_ptr<Curve>
+EdgeString::getGeometry() const
 {
     int forwardDirectedEdges = 0;
     int reverseDirectedEdges = 0;
-    auto coordinates = detail::make_unique<CoordinateSequence>();
-    for(std::size_t i = 0, e = directedEdges.size(); i < e; ++i) {
-        LineMergeDirectedEdge* directedEdge = directedEdges[i];
-        if(directedEdge->getEdgeDirection()) {
+
+    bool resultHasZ = false;
+    bool resultHasM = false;
+
+    for (const LineMergeDirectedEdge* directedEdge : directedEdges) {
+        const LineMergeEdge* lme = detail::down_cast<LineMergeEdge*>(directedEdge->getEdge());
+
+        resultHasZ |= lme->getCurve()->hasZ();
+        resultHasM |= lme->getCurve()->hasM();
+    }
+
+    geom::util::CurveBuilder curveBuilder(*factory, resultHasZ, resultHasM);
+    curveBuilder.setOutputLinearRing(false);
+
+    for (const LineMergeDirectedEdge* directedEdge : directedEdges) {
+        const bool isForward = directedEdge->getEdgeDirection();
+
+        if (isForward) {
             forwardDirectedEdges++;
         }
         else {
             reverseDirectedEdges++;
         }
 
-        LineMergeEdge* lme = detail::down_cast<LineMergeEdge*>(directedEdge->getEdge());
+        const LineMergeEdge* lme = detail::down_cast<LineMergeEdge*>(directedEdge->getEdge());
+        const Curve* curve = lme->getCurve();
 
-        coordinates->add(*lme->getLine()->getCoordinatesRO(),
-                         false,
-                         directedEdge->getEdgeDirection());
+        if (curve->getGeometryTypeId() == geom::GEOS_COMPOUNDCURVE) {
+            if (isForward) {
+                for (std::size_t i = 0; i < curve->getNumCurves(); i++) {
+                    const SimpleCurve* sc = curve->getCurveN(i);
+                    addCoordinates(curveBuilder, sc, isForward);
+                }
+            } else {
+                for (std::size_t i = curve->getNumCurves(); i > 0; i--) {
+                    const SimpleCurve* sc = curve->getCurveN(i - 1);
+                    addCoordinates(curveBuilder, sc, isForward);
+                }
+            }
+        } else {
+            const SimpleCurve* sc = detail::down_cast<const SimpleCurve*>(curve);
+            addCoordinates(curveBuilder, sc, directedEdge->getEdgeDirection());
+        }
     }
+
+    auto result = curveBuilder.getGeometry();
+
     if(reverseDirectedEdges > forwardDirectedEdges) {
-        coordinates->reverse();
+        return result->reverse();
     }
-    return coordinates;
-}
 
-/*
- * Converts this EdgeString into a new LineString.
- */
-std::unique_ptr<LineString>
-EdgeString::toLineString() const
-{
-    return factory->createLineString(getCoordinates());
+    return result;
 }
 
 } // namespace geos.operation.linemerge

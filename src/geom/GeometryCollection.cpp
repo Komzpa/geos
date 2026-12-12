@@ -31,6 +31,8 @@
 #include <vector>
 #include <memory>
 
+#include "geos/algorithm/CurveToLineParams.h"
+
 namespace geos {
 namespace geom { // geos::geom
 
@@ -107,6 +109,30 @@ GeometryCollection::getCoordinates() const
     return coordinates;
 }
 
+GeometryCollection*
+GeometryCollection::getCurvedImpl(const algorithm::LineToCurveParams& params) const
+{
+    std::vector<std::unique_ptr<Geometry>> curvedGeoms(geometries.size());
+    for (std::size_t i = 0; i < geometries.size(); i++) {
+        curvedGeoms[i] = geometries[i]->getCurved(params);
+    }
+
+    return getFactory()->createGeometryCollection(std::move(curvedGeoms)).release();
+}
+
+
+GeometryCollection*
+GeometryCollection::getLinearizedImpl(const algorithm::CurveToLineParams& params) const
+{
+    std::vector<std::unique_ptr<Geometry>> linGeoms(geometries.size());
+    for (std::size_t i = 0; i < geometries.size(); i++) {
+        linGeoms[i] = geometries[i]->getLinearized(params);
+    }
+
+    return getFactory()->createGeometryCollection(std::move(linGeoms)).release();
+}
+
+
 bool
 GeometryCollection::isEmpty() const
 {
@@ -124,6 +150,16 @@ GeometryCollection::setFlags() const {
         return;
     }
 
+    // Reset before accumulating, otherwise stale values (e.g. carried over
+    // by a clone) would never clear once flagsCalculated is invalidated.
+    flags.hasPoints = false;
+    flags.hasLines = false;
+    flags.hasPolygons = false;
+    flags.hasM = false;
+    flags.hasZ = false;
+    flags.hasCurves = false;
+    flags.hasCurvedTypes = false;
+
     for (const auto& geom : geometries) {
         flags.hasPoints |= geom->hasDimension(Dimension::P);
         flags.hasLines |= geom->hasDimension(Dimension::L);
@@ -131,6 +167,7 @@ GeometryCollection::setFlags() const {
         flags.hasM |= geom->hasM();
         flags.hasZ |= geom->hasZ();
         flags.hasCurves |= geom->hasCurvedComponents();
+        flags.hasCurvedTypes |= geom->hasCurvedTypes();
     }
 
     flags.flagsCalculated = true;
@@ -371,6 +408,11 @@ GeometryCollection::compareToSameClass(const Geometry* g) const
 bool GeometryCollection::hasCurvedComponents() const {
     setFlags();
     return flags.hasCurves;
+}
+
+bool GeometryCollection::hasCurvedTypes() const {
+    setFlags();
+    return flags.hasCurvedTypes;
 }
 
 const CoordinateXY*

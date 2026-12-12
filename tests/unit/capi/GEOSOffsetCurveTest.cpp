@@ -262,12 +262,38 @@ template<>
 template<>
 void object::test<13>()
 {
+    set_test_name("curved inputs");
+    useContext();
+
     input_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
     ensure(input_);
 
-    result_ = GEOSOffsetCurve(input_, 1, 8, GEOSBUF_JOIN_ROUND, 0);
-
+    result_ = GEOSOffsetCurve_r(ctxt_, input_, 1, 8, GEOSBUF_JOIN_ROUND, 0);
     ensure("curved geometries not supported", result_ == nullptr);
+
+    useCurveConversion();
+    result_ = GEOSOffsetCurve_r(ctxt_, input_, 1, 8, GEOSBUF_JOIN_ROUND, 0);
+    ensure(result_);
+    ensure_equals(GEOSGeomTypeId_r(ctxt_, result_), GEOS_LINESTRING);
+}
+
+template<>
+template<>
+void object::test<14>()
+{
+    set_test_name("offset of XYZM geometry is XY");
+
+    input_ = fromWKT("LINESTRING ZM (0 0 3 5, 10 0 7 8)");
+    ensure(input_);
+
+    result_ = GEOSOffsetCurve(input_, 2, 0, GEOSBUF_JOIN_ROUND, 2);
+
+    ensure(result_);
+    ensure(!GEOSHasZ(result_));
+    ensure(!GEOSHasM(result_));
+
+    expected_ = fromWKT("LINESTRING (0 2, 10 2)");
+    ensure_geometry_equals(result_, expected_);
 }
 
 } // namespace tut

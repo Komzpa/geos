@@ -43,6 +43,7 @@
 #include <geos/operation/buffer/BufferParameters.h>
 #include <geos/operation/buffer/BufferOp.h>
 #include <geos/operation/polygonize/BuildArea.h>
+#include <geos/operation/split/GeometrySplitter.h>
 #include <geos/operation/valid/MakeValid.h>
 #include <geos/precision/MinimumClearance.h>
 #include <geos/simplify/TopologyPreservingSimplifier.h>
@@ -418,11 +419,17 @@ XMLTester::parseRun(const tinyxml2::XMLNode* node)
     wkbwriter.reset(new io::WKBWriter());
 
     const tinyxml2::XMLNode* casenode;
+
+    int icase = 1;
+
     for(casenode = node->FirstChildElement("case");
             casenode;
             casenode = casenode->NextSiblingElement("case")) {
         try {
-            parseCase(casenode);
+            if (caseNum == 0 || icase == caseNum) {
+                parseCase(casenode);
+            }
+            icase++;
         }
         catch(const std::exception& exc) {
             std::cerr << exc.what() << std::endl;
@@ -478,16 +485,29 @@ bool
 XMLTester::testValid(const geom::Geometry* g, const std::string& label)
 {
     operation::valid::IsValidOp ivo(g);
-    bool valid = ivo.isValid();
-    if(! valid) {
-        const TopologyValidationError* err = ivo.getValidationError();
-        std::cerr << *curr_file << ":"
-                  << " case" << caseCount << ":"
-                  << " test" << testCount << ": "
-                  << " invalid geometry (" << label
-                  << "): " << err->toString() << std::endl;
+    try {
+        bool valid = ivo.isValid();
+
+        if(! valid) {
+            const TopologyValidationError* err = ivo.getValidationError();
+            std::cerr << *curr_file << ":"
+                      << " case" << caseCount << ":"
+                      << " test" << testCount << ": "
+                      << " invalid geometry (" << label
+                      << "): " << err->toString() << std::endl;
+        }
+
+        return valid;
+    } catch (const geos::util::UnsupportedOperationException& ex) {
+        if (g->hasCurvedComponents()) {
+            const std::string message(ex.what());
+            if (message.find("Curved types not supported") != std::string::npos) {
+                return true;
+            }
+        }
+
+        throw;
     }
-    return valid;
 }
 
 /**
@@ -509,28 +529,10 @@ XMLTester::parseGeometry(const std::string& in, const char* label)
 
     std::unique_ptr<geom::Geometry> ret;
 
-    switch(first_char) {
-    case '0':
-    case '1':
-    case '2':
-    case '3':
-    case '4':
-    case '5':
-    case '6':
-    case '7':
-    case '8':
-    case '9':
-    case 'A':
-    case 'B':
-    case 'C':
-    case 'D':
-    case 'E':
-    case 'F':
+    if (first_char == '0') {
         ret = wkbreader->readHEX(is);
-        break;
-    default:
+    } else {
         ret = wktreader->read(in);
-        break;
     }
 
     if(testValidInput) {
@@ -596,12 +598,16 @@ XMLTester::parseCase(const tinyxml2::XMLNode* node)
 
     ++caseCount;
     testCount = 0;
+    int itest = 1;
 
     const tinyxml2::XMLNode* testnode;
     for(testnode = node->FirstChildElement("test");
             testnode;
             testnode = testnode->NextSiblingElement("test")) {
-       runTest(testnode);
+        if (testNum == 0 || itest == testNum) {
+            runTest(testnode);
+        }
+        itest++;
     }
 
     totalTestCount += testCount;
@@ -689,16 +695,20 @@ bool
 Test::checkOverlaySuccess(Geometry const& gExpected, Geometry const& gActual)
 {
     double tol = operation::overlay::snap::GeometrySnapper::computeSizeBasedSnapTolerance(gExpected);
-    //-- BUG: this allows all empties to test equal
-    if(gExpected.equals(&gActual)) {
-        return 1;
+
+    if (!gExpected.hasCurvedComponents()) {
+        //-- BUG: this allows all empties to test equal
+        if(gExpected.equals(&gActual)) {
+            return true;
+        }
     }
+
     //TODO: is this needed by any tests?
     std::cerr << "Using an overlay tolerance of " << tol << std::endl;
     if(gExpected.equalsExact(&gActual, tol)) {
-        return 1;
+        return true;
     }
-    return 0;
+    return false;
 }
 
 /* static */
@@ -846,11 +856,17 @@ Test::areaDelta(const geom::Geometry* a, const geom::Geometry* b, std::string& r
 void
 Test::checkResult( const Geometry& result )
 {
-    checkResult( result,
-    [](Geometry& expected, Geometry& actual) -> bool {
-        //TODO: change to equalsExact, since compareTo doesn't check empty type
-        return expected.compareTo(&actual) == 0;
-    });
+    if (result.hasCurvedComponents()) {
+        checkResult(result, [](Geometry& expected, Geometry& actual) -> bool {
+            return checkOverlaySuccess(expected, actual);
+        });
+    } else {
+        checkResult( result,
+        [](Geometry& expected, Geometry& actual) -> bool {
+            //TODO: change to equalsExact, since compareTo doesn't check empty type
+            return expected.compareTo(&actual) == 0;
+        });
+    }
 }
 
 void
@@ -894,8 +910,12 @@ Test::checkResult( bool result )
 void
 Test::checkResult( double result)
 {
-    char* rest;
-    double expectedRes = std::strtod(opResult.c_str(), &rest);
+    char* rest = nullptr;
+    const double expectedRes = (opResult == "NaN" || opResult == "nan") ?
+        std::numeric_limits<double>::quiet_NaN() :
+        (opResult == "Inf" || opResult == "inf") ?
+        std::numeric_limits<double>::infinity() :
+        std::strtod(opResult.c_str(), &rest);
     if(rest == opResult.c_str()) {
         throw std::runtime_error("malformed testcase: missing expected double value");
     }
@@ -903,6 +923,12 @@ Test::checkResult( double result)
         if (result == 0.0) {
             isSuccess = true;
         }
+    }
+    else if (std::isnan(expectedRes)) {
+        isSuccess = std::isnan(result);
+    }
+    else if( expectedRes == result ) {
+        isSuccess = true;
     }
     else {
         if (std::abs(expectedRes - result) / expectedRes < 1e-3) {
@@ -1018,6 +1044,7 @@ void Test::execute(Geometry* geomA, Geometry* geomB)
         else {
             std::cerr << "EXCEPTION in " << tester.testcaseRef() << ": " << e.what()
                       << std::endl;
+            isSuccess = false;
             actualResultStr = e.what();
         }
     }
@@ -1025,6 +1052,7 @@ void Test::execute(Geometry* geomA, Geometry* geomB)
         std::cerr << "Unknown EXCEPTION in "
                   << tester.testcaseRef()
                   << std::endl;
+        isSuccess = false;
         actualResultStr = "Unknown exception thrown";
     }
 }
@@ -1385,6 +1413,10 @@ void Test::executeOp(Geometry* gA, Geometry* gB)
         double tolerance = std::atof(opArg2.c_str());
         checkResult( *geos::simplify::TopologyPreservingSimplifier::simplify(gA, tolerance) );
     }
+    else if (opName == "split")
+    {
+        checkResult(*geos::operation::split::GeometrySplitter::split(*gA, *gB));
+    }
     else {
         //TODO: error out here?
         std::cerr << tester.testcaseRef() << " - " << opName;
@@ -1404,7 +1436,9 @@ usage(char* me, int exitcode, std::ostream& os)
        << "--test-valid-output  Test output validity" << std::endl
        << "--test-valid-input   Test input validity" << std::endl
        << "--sql-output         Produce SQL output" << std::endl
-       << "--wkb-output         Print Geometries as HEXWKB" << std::endl;
+       << "--wkb-output         Print Geometries as HEXWKB" << std::endl
+       << "--case-index [n]     Run only the specified case number (1-indexed)" << std::endl
+       << "--test-index [n]     Run only the specified test number (1-indexed)" << std::endl;
 
     std::exit(exitcode);
 }
@@ -1458,6 +1492,16 @@ main(int argC, char* argV[])
             }
             if(! std::strcmp(argV[i], "--test-valid-input")) {
                 tester.setTestInputValidity(true);
+                continue;
+            }
+            if (!std::strcmp(argV[i], "--case-index")) {
+                int caseNum = std::atoi(argV[++i]);
+                tester.setCaseNumber(caseNum);
+                continue;
+            }
+            if (!std::strcmp(argV[i], "--test-index")) {
+                int opNum = std::atoi(argV[++i]);
+                tester.setTestNumber(opNum);
                 continue;
             }
 

@@ -53,7 +53,7 @@ const double OffsetCurveBuilder::SIMPLIFY_FACTOR = 100.0;
 /*public*/
 void
 OffsetCurveBuilder::getLineCurve(const CoordinateSequence* inputPts,
-                                 double nDistance, std::vector<CoordinateSequence*>& lineList)
+                                 double nDistance, std::vector<std::unique_ptr<CoordinateSequence>>& lineList)
 {
     distance = nDistance;
 
@@ -112,7 +112,7 @@ void
 OffsetCurveBuilder::getOffsetCurve(
     const CoordinateSequence* inputPts,
     double p_distance,
-    std::vector<CoordinateSequence*>& lineList)
+    std::vector<std::unique_ptr<CoordinateSequence>>& lineList)
 {
     distance = p_distance;
 
@@ -133,7 +133,7 @@ OffsetCurveBuilder::getOffsetCurve(
 
     // for right side line is traversed in reverse direction, so have to reverse generated line
     if (isRightSide) {
-        for (auto* cs: lineList) {
+        for (auto& cs: lineList) {
             cs->reverse();
         }
     }
@@ -234,7 +234,7 @@ OffsetCurveBuilder::computePointCurve(const Coordinate& pt,
 /*public*/
 void
 OffsetCurveBuilder::getSingleSidedLineCurve(const CoordinateSequence* inputPts,
-        double p_distance, std::vector<CoordinateSequence*>& lineList, bool leftSide,
+        double p_distance, std::vector<std::unique_ptr<CoordinateSequence>>& lineList, bool leftSide,
         bool rightSide)
 {
     // A zero or negative width buffer of a line/point is empty.
@@ -311,13 +311,13 @@ OffsetCurveBuilder::isLineOffsetEmpty(double p_distance)
 void
 OffsetCurveBuilder::getRingCurve(const CoordinateSequence* inputPts,
                                  int side, double nDistance,
-                                 std::vector<CoordinateSequence*>& lineList)
+                                 std::vector<std::unique_ptr<CoordinateSequence>>& lineList)
 {
     distance = nDistance;
 
     // optimize creating ring for zero distance
     if(distance == 0.0) {
-        lineList.push_back(inputPts->clone().release());
+        lineList.push_back(inputPts->clone());
         return;
     }
 
@@ -377,8 +377,6 @@ OffsetCurveBuilder::computeLineBufferCurve(const CoordinateSequence& inputPts,
         segGen.addNextSegment(simp1[i], true);
     }
     segGen.addLastSegment();
-    // add line cap for end of line
-    segGen.addLineEndCap(simp1[n1 - 1], simp1[n1]);
 
     //---------- compute points for right side of line
     // Simplify the appropriate side of the line before generating
@@ -387,13 +385,17 @@ OffsetCurveBuilder::computeLineBufferCurve(const CoordinateSequence& inputPts,
     const CoordinateSequence& simp2 = *simp2_;
 
     auto n2 = simp2.size() - 1;
+
+    // add line cap for return of line
+    segGen.addLineEndCap(simp1[n1 - 1], simp1[n1], simp2[n2 - 1]);
+
     segGen.initSideSegments(simp2[n2], simp2[n2 - 1], Position::LEFT);
     for(std::size_t i = n2 - 1; i > 0; --i) {
         segGen.addNextSegment(simp2[i - 1], true);
     }
     segGen.addLastSegment();
     // add line cap for start of line
-    segGen.addLineEndCap(simp2[1], simp2[0]);
+    segGen.addLineEndCap(simp2[1], simp2[0], simp1[1]);
 
     segGen.closeRing();
 }

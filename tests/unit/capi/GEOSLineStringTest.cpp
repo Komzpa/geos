@@ -168,4 +168,46 @@ void object::test<5>
     ensure(length > 0.0);
 }
 
+template<>
+template<>
+void object::test<6>
+()
+{
+    set_test_name("length calculated in 2D only");
+
+    input_ = fromWKT("LINESTRING (0 0 0 0, 1 0 7 9)");
+    ensure(input_ != nullptr);
+
+    double length = -1;
+    int ret = GEOSGeomGetLength(input_, &length);
+    ensure_equals(ret, 1);
+    ensure_equals(length, 1);
+}
+
+template<>
+template<>
+void object::test<7>()
+{
+    set_test_name("GEOSGetNumCurves / GEOSGetCurveN");
+
+    input_ = fromWKT("LINESTRING (1 1, 2 2)");
+
+    ensure_equals(GEOSGetNumCurves(input_), 1);
+
+    ensure(GEOSGetCurveN(input_, -1) == nullptr);
+    ensure(GEOSGetCurveN(input_, 0) == input_);
+}
+
+template<>
+template<>
+void object::test<8>()
+{
+    set_test_name("GEOSGetNumCurves(LINESTRING EMPTY)");
+
+    input_ = fromWKT("LINESTRING EMPTY");
+
+    ensure_equals(GEOSGetNumCurves(input_), 0);
+}
+
+
 } // namespace tut

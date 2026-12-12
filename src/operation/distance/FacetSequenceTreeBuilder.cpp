@@ -30,6 +30,8 @@ namespace distance {
 std::unique_ptr<TemplateSTRtree<const FacetSequence*>>
 FacetSequenceTreeBuilder::build(const Geometry* g)
 {
+    util::ensureNoCurvedTypes(g);
+
     std::unique_ptr<TemplateSTRtree<const FacetSequence*>> tree(new FacetSequenceTree(computeFacetSequences(g)));
 
     tree->build();
@@ -44,21 +46,21 @@ FacetSequenceTreeBuilder::computeFacetSequences(const Geometry* g)
     class FacetSequenceAdder : public geom::GeometryComponentFilter {
         std::vector<FacetSequence>&  m_sections;
 
-    public :
-        FacetSequenceAdder(std::vector<FacetSequence> & p_sections) :
-            m_sections(p_sections) {}
-        void
-        filter_ro(const Geometry* geom) override
-        {
-            if(const LineString* ls = dynamic_cast<const LineString*>(geom)) {
-                const CoordinateSequence* seq = ls->getCoordinatesRO();
-                addFacetSequences(geom, seq, m_sections);
+        public :
+            FacetSequenceAdder(std::vector<FacetSequence> & p_sections) :
+                m_sections(p_sections) {}
+            void
+            filter_ro(const Geometry* geom) override
+            {
+                if(const LineString* ls = dynamic_cast<const LineString*>(geom)) {
+                    const CoordinateSequence* seq = ls->getCoordinatesRO();
+                    addFacetSequences(seq, m_sections);
+                }
+                else if(const Point* pt = dynamic_cast<const Point*>(geom)) {
+                    const CoordinateSequence* seq = pt->getCoordinatesRO();
+                    addFacetSequences(seq, m_sections);
+                }
             }
-            else if(const Point* pt = dynamic_cast<const Point*>(geom)) {
-                const CoordinateSequence* seq = pt->getCoordinatesRO();
-                addFacetSequences(geom, seq, m_sections);
-            }
-        }
     };
 
     FacetSequenceAdder facetSequenceAdder(sections);
@@ -68,8 +70,9 @@ FacetSequenceTreeBuilder::computeFacetSequences(const Geometry* g)
 }
 
 void
-FacetSequenceTreeBuilder::addFacetSequences(const Geometry* geom, const CoordinateSequence* pts,
-        std::vector<FacetSequence> & sections)
+FacetSequenceTreeBuilder::addFacetSequences(
+    const CoordinateSequence* pts,
+    std::vector<FacetSequence>& sections)
 {
     std::size_t i = 0;
     std::size_t size = pts->size();
@@ -82,7 +85,7 @@ FacetSequenceTreeBuilder::addFacetSequences(const Geometry* geom, const Coordina
         if(end >= size - 1) {
             end = size;
         }
-        sections.emplace_back(geom, pts, i, end);
+        sections.emplace_back(pts, i, end);
         i += FACET_SEQUENCE_SIZE;
     }
 }

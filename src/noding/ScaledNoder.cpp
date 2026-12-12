@@ -135,30 +135,26 @@ private:
 
 /*private*/
 void
-ScaledNoder::rescale(SegmentString::NonConstVect& segStrings) const
+ScaledNoder::rescale(std::vector<std::unique_ptr<SegmentString>>& segStrings) const
 {
     ReScaler rescaler(*this);
-    for(SegmentString::NonConstVect::const_iterator
-            i0 = segStrings.begin(), i0End = segStrings.end();
-            i0 != i0End; ++i0) {
-
-        SegmentString* ss = *i0;
-
-        ss->getCoordinates()->apply_rw(&rescaler);
-
+    for(auto& ss : segStrings) {
+        auto copy = ss->getCoordinates()->clone();
+        copy->apply_rw(&rescaler);
+        ss->setCoordinates(std::move(copy));
     }
 }
 
 
 /*private*/
 void
-ScaledNoder::scale(SegmentString::NonConstVect& segStrings) const
+ScaledNoder::scale(const SegmentString::NonConstVect& segStrings) const
 {
     Scaler scaler(*this);
     for(std::size_t i = 0; i < segStrings.size(); i++) {
         SegmentString* ss = segStrings[i];
 
-        CoordinateSequence* cs = ss->getCoordinates();
+        auto cs = ss->getCoordinates()->clone();
 
 #ifndef NDEBUG
         std::size_t npts = cs->size();
@@ -168,10 +164,12 @@ ScaledNoder::scale(SegmentString::NonConstVect& segStrings) const
 
         operation::valid::RepeatedPointTester rpt;
         // FIXME remove hardcoded hasZ, hasM and derive from input
-        if (rpt.hasRepeatedPoint(cs)) {
-            auto cs2 = operation::valid::RepeatedPointRemover::removeRepeatedPoints(cs);
-            segStrings[i] = new NodedSegmentString(cs2.release(), true, false, ss->getData());
+        if (rpt.hasRepeatedPoint(cs.get())) {
+            auto cs2 = operation::valid::RepeatedPointRemover::removeRepeatedPoints(cs.get());
+            const_cast<std::vector<SegmentString*>&>(segStrings)[i] = new NodedSegmentString(std::move(cs2), true, false, ss->getData());
             delete ss;
+        } else {
+            ss->setCoordinates(std::move(cs));
         }
     }
 }
@@ -188,17 +186,17 @@ ScaledNoder::~ScaledNoder()
 
 
 /*public*/
-SegmentString::NonConstVect*
-ScaledNoder::getNodedSubstrings() const
+std::vector<std::unique_ptr<SegmentString>>
+ScaledNoder::getNodedSubstrings()
 {
-    SegmentString::NonConstVect* splitSS = noder.getNodedSubstrings();
+    auto splitSS = noder.getNodedSubstrings();
 
 #if GEOS_DEBUG > 1
     sqlPrint("nodedSegStr", *splitSS);
 #endif
 
     if(isScaled) {
-        rescale(*splitSS);
+        rescale(splitSS);
     }
 
 #if GEOS_DEBUG > 1
@@ -211,7 +209,7 @@ ScaledNoder::getNodedSubstrings() const
 
 /*public*/
 void
-ScaledNoder::computeNodes(SegmentString::NonConstVect* inputSegStr)
+ScaledNoder::computeNodes(const SegmentString::NonConstVect& inputSegStr)
 {
 
 #if GEOS_DEBUG > 1
@@ -219,7 +217,7 @@ ScaledNoder::computeNodes(SegmentString::NonConstVect* inputSegStr)
 #endif
 
     if(isScaled) {
-        scale(*inputSegStr);
+        scale(inputSegStr);
     }
 
 #if GEOS_DEBUG > 1

@@ -22,8 +22,6 @@
 #include <geos/operation/valid/PolygonRing.h>
 #include <geos/noding/BasicSegmentString.h>
 
-#include <memory>
-
 // Forward declarations
 namespace geos {
 namespace geom {
@@ -55,11 +53,6 @@ private:
     // can pass around pointers with abandon
     std::deque<PolygonRing> polyRingStore;
     std::deque<noding::BasicSegmentString> segStringStore;
-    // when building SegmentStrings we sometimes want
-    // to use deduped CoordinateSequences so we will
-    // keep the deduped ones here so they get cleaned
-    // up when processing is complete
-    std::vector<std::unique_ptr<CoordinateSequence>> coordSeqStore;
 
     PolygonRing* createPolygonRing(const LinearRing* p_ring);
     PolygonRing* createPolygonRing(const LinearRing* p_ring, int p_index, PolygonRing* p_shell);
@@ -107,7 +100,7 @@ private:
 
     std::vector<SegmentString*> createSegmentStrings(const Geometry* geom, bool isInvertedRingValid);
 
-    std::vector<PolygonRing*> getPolygonRings(const std::vector<SegmentString*>& segStrings);
+    static std::vector<PolygonRing*> getPolygonRings(const std::vector<SegmentString*>& segStrings);
 
     SegmentString* createSegString(const LinearRing* ring, const PolygonRing* polyRing);
 
@@ -150,15 +143,15 @@ public:
     isRingNested(const LinearRing* test,
         const LinearRing* target);
 
-    bool hasInvalidIntersection() {
+    bool hasInvalidIntersection() const {
         return segInt.isInvalid();
     }
 
-    int getInvalidCode() {
+    int getInvalidCode() const {
         return segInt.getInvalidCode();
     }
 
-    const CoordinateXY& getInvalidLocation() {
+    const CoordinateXY& getInvalidLocation() const {
         return segInt.getInvalidLocation();
     }
 

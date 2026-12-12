@@ -36,10 +36,10 @@ namespace snapround { // geos.noding.snapround
 
 
 /*public*/
-std::vector<SegmentString*>*
-SnapRoundingNoder::getNodedSubstrings() const
+std::vector<std::unique_ptr<SegmentString>>
+SnapRoundingNoder::getNodedSubstrings()
 {
-    std::vector<SegmentString*>* nssResult = NodedSegmentString::getNodedSubstrings(snappedResult);
+    auto nssResult = NodedSegmentString::getNodedSubstrings(snappedResult);
 
     // Intermediate SegmentStrings are no longer needed
     for (auto nss: snappedResult)
@@ -50,15 +50,14 @@ SnapRoundingNoder::getNodedSubstrings() const
 
 /*public*/
 void
-SnapRoundingNoder::computeNodes(std::vector<SegmentString*>* inputSegStrings)
+SnapRoundingNoder::computeNodes(const std::vector<SegmentString*>& inputSegStrings)
 {
-    snapRound(*inputSegStrings, snappedResult);
-    return;
+    snapRound(inputSegStrings, snappedResult);
 }
 
 /*private*/
 void
-SnapRoundingNoder::snapRound(std::vector<SegmentString*>& inputSegStrings, std::vector<SegmentString*>& resultNodedSegments)
+SnapRoundingNoder::snapRound(const std::vector<SegmentString*>& inputSegStrings, std::vector<SegmentString*>& resultNodedSegments)
 {
     /**
     * Determine hot pixels for intersections and vertices.
@@ -75,23 +74,23 @@ SnapRoundingNoder::snapRound(std::vector<SegmentString*>& inputSegStrings, std::
 
 /*private*/
 void
-SnapRoundingNoder::addIntersectionPixels(std::vector<SegmentString*>& segStrings)
+SnapRoundingNoder::addIntersectionPixels(const std::vector<SegmentString*>& segStrings)
 {
     double tolerance = 1.0 / pm->getScale() / INTERSECTION_NEARNESS_FACTOR;
     SnapRoundingIntersectionAdder intAdder(tolerance);
     MCIndexNoder noder(&intAdder, tolerance);
-    noder.computeNodes(&segStrings);
+    noder.computeNodes(segStrings);
     const auto& intPts = intAdder.getIntersections();
     pixelIndex.addNodes(&intPts);
 }
 
 /*private void*/
 void
-SnapRoundingNoder::addVertexPixels(std::vector<SegmentString*>& segStrings)
+SnapRoundingNoder::addVertexPixels(const std::vector<SegmentString*>& segStrings)
 {
     for (SegmentString* nss : segStrings) {
-        const CoordinateSequence* pts = nss->getCoordinates();
-        pixelIndex.add(pts);
+        const auto& pts = nss->getCoordinates();
+        pixelIndex.add(pts.get());
     }
 }
 
@@ -154,7 +153,7 @@ SnapRoundingNoder::computeSegmentSnaps(NodedSegmentString* ss)
         return nullptr;
 
     // Create new nodedSS to allow adding any hot pixel nodes
-    NodedSegmentString* snapSS = new NodedSegmentString(ptsRound.release(), ss->getNodeList().getConstructZ(), ss->getNodeList().getConstructM(), ss->getData());
+    NodedSegmentString* snapSS = new NodedSegmentString(std::move(ptsRound), ss->getNodeList().getConstructZ(), ss->getNodeList().getConstructM(), ss->getData());
 
     std::size_t snapSSindex = 0;
     for (std::size_t i = 0, sz = pts->size()-1; i < sz; i++ ) {
@@ -241,7 +240,7 @@ SnapRoundingNoder::snapSegment(const CoordinateXY& p0, const CoordinateXY& p1, N
 void
 SnapRoundingNoder::addVertexNodeSnaps(NodedSegmentString* ss)
 {
-    const CoordinateSequence* pts = ss->getCoordinates();
+    const auto& pts = ss->getCoordinates();
     std::size_t i = 0;
     pts->forEach([this, ss, &i](const auto& p0) -> void {
         if (i > 0 && i < ss->size() - 1) {

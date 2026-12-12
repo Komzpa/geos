@@ -50,6 +50,10 @@ LineDissolver::dissolve(const Geometry* g)
 void
 LineDissolver::add(const Geometry* geom)
 {
+    if (factory == nullptr) {
+        factory = geom->getFactory();
+    }
+
     struct LineStringFilter : public GeometryComponentFilter {
 
         LineDissolver *m_ld;
@@ -83,10 +87,10 @@ LineDissolver::add(std::vector<const Geometry*> geometries)
 void
 LineDissolver::add(const LineString* lineString)
 {
-    if (factory == nullptr) {
-        factory = lineString->getFactory();
-    }
     const CoordinateSequence* seq = lineString->getCoordinatesRO();
+    constructZ |= seq->hasZ();
+    constructM |= seq->hasM();
+
     bool doneStart = false;
     for (std::size_t i = 1; i < seq->size(); i++) {
         CoordinateXYZM orig, dest;
@@ -129,6 +133,7 @@ LineDissolver::computeResult()
         if (MarkHalfEdge::isMarked(e)) continue;
         process(e);
     }
+
     result = factory->buildGeometry(std::move(lines));
 }
 
@@ -197,7 +202,7 @@ LineDissolver::updateRingStartEdge(DissolveHalfEdge* e)
 void
 LineDissolver::buildLine(HalfEdge* eStart)
 {
-    std::unique_ptr<CoordinateSequence> line(new CoordinateSequence(0, 4));
+    auto line = std::make_shared<CoordinateSequence>(0, constructZ, constructM);
     DissolveHalfEdge* e = static_cast<DissolveHalfEdge*>(eStart);
     ringStartEdge = nullptr;
 
@@ -235,7 +240,7 @@ LineDissolver::buildLine(HalfEdge* eStart)
 void
 LineDissolver::buildRing(HalfEdge* eStartRing)
 {
-    std::unique_ptr<CoordinateSequence> line(new CoordinateSequence(0, 4));
+    auto line = std::make_shared<CoordinateSequence>(0, constructZ, constructM);
     HalfEdge* e = eStartRing;
 
     // add first node
@@ -262,9 +267,9 @@ LineDissolver::buildRing(HalfEdge* eStartRing)
 
 /* private */
 void
-LineDissolver::addLine(std::unique_ptr<CoordinateSequence>& cs)
+LineDissolver::addLine(const std::shared_ptr<CoordinateSequence>& cs)
 {
-    auto ls = factory->createLineString(std::move(cs));
+    auto ls = factory->createLineString(cs);
     lines.emplace_back(ls.release());
 }
 

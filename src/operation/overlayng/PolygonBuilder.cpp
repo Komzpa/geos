@@ -20,7 +20,7 @@
 #include <geos/util/TopologyException.h>
 
 
-using geos::geom::Polygon;
+using geos::geom::Surface;
 
 namespace geos {      // geos
 namespace operation { // geos.operation
@@ -28,7 +28,7 @@ namespace overlayng { // geos.operation.overlayng
 
 
 /*public*/
-std::vector<std::unique_ptr<Polygon>>
+std::vector<std::unique_ptr<Surface>>
 PolygonBuilder::getPolygons() const
 {
     return computePolygons(shellList);
@@ -42,14 +42,14 @@ PolygonBuilder::getShellRings() const
 }
 
 /*private*/
-std::vector<std::unique_ptr<Polygon>>
+std::vector<std::unique_ptr<Surface>>
 PolygonBuilder::computePolygons(const std::vector<OverlayEdgeRing*>& shells) const
 {
-    std::vector<std::unique_ptr<Polygon>> resultPolyList;
+    std::vector<std::unique_ptr<Surface>> resultPolyList;
     resultPolyList.reserve(shells.size());
     // add Polygons for all shells
     for (OverlayEdgeRing* er : shells) {
-        std::unique_ptr<Polygon> poly = er->toPolygon(geometryFactory);
+        std::unique_ptr<Surface> poly = er->toSurface(geometryFactory);
         resultPolyList.push_back(std::move(poly));
     }
     return resultPolyList;
@@ -168,11 +168,21 @@ PolygonBuilder::assignHoles(OverlayEdgeRing* shell, const std::vector<OverlayEdg
 void
 PolygonBuilder::placeFreeHoles(const std::vector<OverlayEdgeRing*>& shells, const std::vector<OverlayEdgeRing*> & freeHoles) const
 {
-    // TODO: use a spatial index to improve performance
+    // build spatial index
+    index::strtree::TemplateSTRtree<OverlayEdgeRing*> index;
+    for (auto& shell : shells) {
+        index.insert(*shell->getRingPtr()->getEnvelopeInternal(), shell);
+    }
+
+    std::vector<OverlayEdgeRing*> shellListOverlaps;
     for (OverlayEdgeRing* hole : freeHoles) {
         // only place this hole if it doesn't yet have a shell
         if (hole->getShell() == nullptr) {
-            OverlayEdgeRing* shell = hole->findEdgeRingContaining(shells);
+            // get list of overlapping shells
+            shellListOverlaps.clear();
+            index.query(*hole->getRingPtr()->getEnvelopeInternal(), shellListOverlaps);
+
+            OverlayEdgeRing* shell = hole->findEdgeRingContaining(shellListOverlaps);
             // only when building a polygon-valid result
             if (isEnforcePolygonal && shell == nullptr) {
                 throw util::TopologyException("unable to assign free hole to a shell", hole->getCoordinate());

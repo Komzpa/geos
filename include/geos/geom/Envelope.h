@@ -563,6 +563,32 @@ public:
     }
 
     /** \brief
+     * Check if the point p lies in the interior of this Envelope.
+     *
+     * @param p the Coordinate to be tested
+     * @return true if the point lies in the interior
+     */
+    bool
+    containsProperly(const CoordinateXY& p) const
+    {
+        return std::isless(p.x, maxx) && std::isgreater(p.x, minx) &&
+                std::isless(p.y, maxy) && std::isgreater(p.y,  miny);
+    }
+
+    /** \brief
+     * Tests if an envelope is properly contained in this one.
+     * The envelope is properly contained if it is contained 
+     * by this one but not equal to it.
+     * 
+     * @param other the envelope to test
+     * @return true if the envelope is properly contained
+     */
+    bool containsProperly(const Envelope& other) const {
+        if (equals(&other)) return false;
+        return covers(other);
+    }
+
+    /** \brief
      * Check if the point p intersects (lies inside) the region of this Envelope.
      *
      * @param other the Coordinate to be tested
@@ -716,12 +742,8 @@ public:
      */
     double distanceSquared(const Envelope& env) const
     {
-        double dx = std::max(0.0,
-            std::max(maxx, env.maxx) - std::min(minx, env.minx) - (maxx - minx) -
-            (env.maxx - env.minx));
-        double dy = std::max(0.0,
-            std::max(maxy, env.maxy) - std::min(miny, env.miny) - (maxy - miny) -
-            (env.maxy - env.miny));
+        double dx = std::max(0.0, std::max(minx - env.maxx, env.minx - maxx));
+        double dy = std::max(0.0, std::max(miny - env.maxy, env.miny - maxy));
 
         return dx * dx + dy * dy;
     };

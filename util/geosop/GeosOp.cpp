@@ -25,8 +25,10 @@
 #include <geos/io/WKBReader.h>
 #include <geos/io/WKBStreamReader.h>
 #include <geos/io/WKBWriter.h>
+#include <geos/util/GEOSException.h>
 
-#if defined(HAVE_FENV)
+#if !defined(MISSING_FENV)
+#define HAVE_FENV
 #include <cfenv>
 #endif
 #include <fstream>
@@ -106,8 +108,11 @@ int main(int argc, char** argv) {
     cxxopts::ParseResult result;
     try {
         result = options.parse(argc, argv);
-    } catch ( cxxopts::option_not_exists_exception& ex ) {
+    } catch ( cxxopts::OptionParseException& ex ) {
         std::cerr << ex.what() << std::endl;
+        std::cerr << "Hint: To use negative numeric arguments, either:" << std::endl;
+        std::cerr << "  - put '--' before the operation name: geosop -a GEOM -- opName -0.4" << std::endl;
+        std::cerr << "  - use 'N' prefix for negative numbers: geosop -a GEOM opName N-0.4" << std::endl;
         exit(1);
     }
 
@@ -120,6 +125,12 @@ int main(int argc, char** argv) {
             std::cout << "Notes:" << std::endl;
             std::cout << "- to use negative numeric op arguments use '--' before the op name" << std::endl;
             std::cout << "- Negative numeric op arguments can be specified with leading N:  e.g. N-0.1" << std::endl;
+            std::cout << std::endl;
+            std::cout << "Operation signature legend:" << std::endl;
+            std::cout << "  Inputs: A - geometry A   B  - geometry B     N - numeric argument" << std::endl;
+            std::cout << "  Result: G - geometry    [G] - geometry list  B - boolean" << std::endl;
+            std::cout << "          D - double       I  - integer        S - string" << std::endl;
+            std::cout << "  Flags:  AGG - operates on collected (aggregated) geometry" << std::endl;
             std::cout << std::endl;
             std::cout << "Operations:" << std::endl;
             std::vector<std::string> ops = GeometryOp::listOps();
@@ -171,8 +182,15 @@ int main(int argc, char** argv) {
         }
     }
 
-    GeosOp geosop(cmdArgs);
-    geosop.run(opArgs);
+    try {
+        GeosOp geosop(cmdArgs);
+        geosop.run(opArgs);
+    }
+    catch (const std::exception& ex) {
+        std::cerr << ex.what() << std::endl;
+        return 1;
+    }
+    return 0;
 }
 
 GeosOp::GeosOp(GeosOpArgs& arg)
@@ -261,6 +279,9 @@ readWKTFile(std::string src, int limit, int offset) {
         return readWKTFile( std::cin, limit, offset );
     }
     std::ifstream f( src );
+    if (!f.is_open()) {
+        throw util::GEOSException("Cannot open file: " + src);
+    }
     auto geoms = readWKTFile( f, limit, offset );
     f.close();
     return geoms;
@@ -289,6 +310,9 @@ readWKBFile(std::string src, int limit, int offset) {
         return readWKBFile( std::cin, limit, offset );
     }
     std::ifstream f( src );
+    if (!f.is_open()) {
+        throw util::GEOSException("Cannot open file: " + src);
+    }
     auto geoms = readWKBFile( f, limit, offset );
     f.close();
     return geoms;
@@ -396,30 +420,44 @@ void GeosOp::run(OpArguments& opArgs) {
     //------------------------
 
     try {
-#if defined(HAVE_FENV)
+#ifdef HAVE_FENV
         std::feclearexcept(FE_ALL_EXCEPT); // clear floating-point status flags
-#endif
 
         execute(op, opArgs);
 
-#if defined(HAVE_FENV)
+#ifdef FE_INEXACT
         // Catch everything except for FE_INEXACT, which is usually harmless
         const int fpexp = std::fetestexcept(FE_ALL_EXCEPT ^ FE_INEXACT);
+#else
+        const int fpexp = std::fetestexcept(FE_ALL_EXCEPT);
+#endif
         if (args.isVerbose && (fpexp != 0)) {
             std::cerr << "Operation raised floating-point environment flag(s):";
+#ifdef FE_DIVBYZERO
             if (fpexp & FE_DIVBYZERO)
                 std::cerr << " FE_DIVBYZERO";
+#endif
+#ifdef FE_INEXACT
             if (fpexp & FE_INEXACT)
                 std::cerr << " FE_INEXACT";
+#endif
+#ifdef FE_INVALID
             if (fpexp & FE_INVALID)
                 std::cerr << " FE_INVALID";
+#endif
+#ifdef FE_OVERFLOW
             if (fpexp & FE_OVERFLOW)
                 std::cerr << " FE_OVERFLOW";
+#endif
+#ifdef FE_UNDERFLOW
             if (fpexp & FE_UNDERFLOW)
                 std::cerr << " FE_UNDERFLOW";
+#endif
             std::cerr << std::endl;
         }
-#endif
+#else  // MISSING_FENV
+        execute(op, opArgs);
+#endif  // HAVE_FENV
     }
     catch (std::exception &e) {
         std::cerr << "Run-time exception: " << e.what() << std::endl;
@@ -520,7 +558,7 @@ Result* GeosOp::executeOp(GeometryOp * op,
     geos::util::Profile sw( "op" );
     sw.start();
 
-    Result* result = op->execute( *gA, *gB, opArgs.arg1, opArgs.arg2  );
+    Result* result = op->execute( *gA, gB ? *gB : *gA, opArgs.arg1, opArgs.arg2  );
     sw.stop();
     double time = sw.getTot();
     totalTime += time;

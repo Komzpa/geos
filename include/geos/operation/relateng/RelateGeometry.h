@@ -77,7 +77,6 @@ private:
 
     Coordinate::ConstXYSet uniquePoints;
     std::unique_ptr<RelatePointLocator> locator;
-    int elementId = 0;
     bool hasPoints = false;
     bool hasLines = false;
     bool hasAreas = false;
@@ -87,7 +86,6 @@ private:
      */
     std::vector<std::unique_ptr<const RelateSegmentString>> segStringTempStore;
     std::vector<std::unique_ptr<const RelateSegmentString>> segStringPermStore;
-    std::vector<std::unique_ptr<CoordinateSequence>> csStore;
 
 
     // Methods
@@ -118,26 +116,44 @@ private:
 
     void extractSegmentStringsFromAtomic(bool isA,
         const Geometry* geom, const MultiPolygon* parentPolygonal,
-        const Envelope* env,
+        const Envelope* env, int elementId,
         std::vector<const SegmentString*>& segStrings,
         std::vector<std::unique_ptr<const RelateSegmentString>>& segStore);
 
     void extractRingToSegmentString(bool isA,
         const LinearRing* ring, int ringId, const Envelope* env,
-        const Geometry* parentPoly,
+        const Geometry* parentPoly, int elementId,
         std::vector<const SegmentString*>& segStrings,
         std::vector<std::unique_ptr<const RelateSegmentString>>& segStore);
 
-    void extractSegmentStrings(bool isA,
-        const Envelope* env, const Geometry* geom,
+
+    /**
+     * Extracts RelateSegmentStrings from the linework of geometry
+     * (which may be atomic or a collection,
+     * in which case this is called recursively).
+     * The elementId is the index of atomic geometries scanned.
+     * It is initially passed in as 0.
+     *
+     * @param isA the input parameter
+     * @param env the envelope to extract over (null to extract all segStrings)
+     * @param geom the geometry to extract from
+     * @param elementId the geometry element id
+     * @param segStrings the extracted segstrings
+     * @param segStore store into which segStrings are constructed
+     * @return the updated element id
+     */
+    int extractSegmentStrings(bool isA,
+        const Envelope* env, const Geometry* geom, int elementId,
         std::vector<const SegmentString*>& segStrings,
         std::vector<std::unique_ptr<const RelateSegmentString>>& segStore);
 
-    const CoordinateSequence* orientAndRemoveRepeated(
-        const CoordinateSequence* cs, bool orientCW);
+    static bool isSinglePolygonNoHoles(const Geometry* geom);
 
-    const CoordinateSequence* removeRepeated(
-        const CoordinateSequence* cs);
+    static std::shared_ptr<const CoordinateSequence> orientAndRemoveRepeated(
+        const std::shared_ptr<const CoordinateSequence>& cs, bool orientCW);
+
+    static std::shared_ptr<const CoordinateSequence> removeRepeated(
+        const std::shared_ptr<const CoordinateSequence>& cs);
 
 public:
 
@@ -216,18 +232,16 @@ public:
     int locateWithDim(const CoordinateXY* pt);
 
     /**
-     * Indicates whether the geometry requires self-noding
-     * for correct evaluation of specific spatial predicates.
-     * Self-noding is required for geometries which may self-cross
-     * - i.e. lines, and overlapping elements in GeometryCollections.
-     * Self-noding is not required for polygonal geometries,
-     * since they can only touch at vertices.
-     * This ensures that the coordinates of nodes created by
-     * crossing segments are computed explicitly.
-     * This ensures that node locations match in situations
-     * where a self-crossing and mutual crossing occur at the same logical location.
-     * E.g. a self-crossing line tested against a single segment
-     * identical to one of the crossed segments.
+     * Indicates whether the geometry requires self-noding for correct
+     * evaluation of spatial predicates which need it.
+     *
+     * Generally self-noding is required for geometries containing edges
+     * (i.e., polygons or lines). However, a single Polygon which does not
+     * contain holes does not need to be self-noded. Self-noding is not
+     * required because the shall of a valid Polygon cannot self-touch
+     * (whereas valid MultiPolygons and holes can self-touch.) This is a
+     * relatively common case, common case, so it is worth checking for
+     * efficiency.
      *
      * @return true if self-noding is required for this geometry
      */
@@ -254,12 +268,12 @@ public:
     std::vector<const Point*> getEffectivePoints();
 
     /**
-     * Extract RSegmentStrings from the geometry which
+     * Extract RelateSegmentStrings from the geometry which
      * intersect a given envelope.
      * If the envelope is null all edges are extracted.
-     * @param geomA
      *
-     * @param env the envelope to extract around (may be null)
+     * @param isA the input parameter
+     * @param env the envelope to extract over (null to extract all segStrings)
      * @return a list of SegmentStrings
      */
     std::vector<const SegmentString*> extractSegmentStrings(bool isA, const Envelope* env);

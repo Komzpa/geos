@@ -179,17 +179,14 @@ HalfEdge::findLowest() const
 int
 HalfEdge::compareAngularDirection(const HalfEdge* e) const
 {
-    double dx = directionX();
-    double dy = directionY();
-    double dx2 = e->directionX();
-    double dy2 = e->directionY();
+    assert(orig().equals2D(e->orig()));
 
     // same vector
-    if (dx == dx2 && dy == dy2)
+    if (directionPt().equals2D(e->directionPt()))
         return 0;
 
-    int quadrant = geom::Quadrant::quadrant(dx, dy);
-    int quadrant2 = geom::Quadrant::quadrant(dx2, dy2);
+    int quadrant = geom::Quadrant::quadrant(directionX(), directionY());
+    int quadrant2 = geom::Quadrant::quadrant(e->directionX(), e->directionY());
 
     /**
     * If the direction vectors are in different quadrants,
@@ -202,8 +199,8 @@ HalfEdge::compareAngularDirection(const HalfEdge* e) const
     * Check relative orientation of direction vectors
     * this is > e if it is CCW of e
     */
-    const Coordinate& dir1 = directionPt();
-    const Coordinate& dir2 = e->directionPt();
+    const CoordinateXY& dir1 = directionPt();
+    const CoordinateXY& dir2 = e->directionPt();
     return algorithm::Orientation::index(e->m_orig, dir2, dir1);
 }
 
@@ -272,5 +269,3 @@ HalfEdge::toStringNode(const HalfEdge* he, std::ostream& os)
 
 } // namespace geos.edgegraph
 } // namespace geos
-
-

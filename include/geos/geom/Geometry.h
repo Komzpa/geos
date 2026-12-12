@@ -35,6 +35,7 @@
 #include <geos/geom/Dimension.h> // for Dimension::DimensionType
 #include <geos/geom/GeometryComponentFilter.h> // for inheritance
 #include <geos/geom/CoordinateSequence.h> // to materialize CoordinateSequence
+#include <geos/util/Progress.h>
 
 #include <algorithm>
 #include <string>
@@ -50,6 +51,10 @@
 
 // Forward declarations
 namespace geos {
+namespace algorithm {
+class CurveToLineParams;
+class LineToCurveParams;
+}
 namespace geom {
 class Coordinate;
 class CoordinateFilter;
@@ -308,8 +313,12 @@ public:
     /// Return a string representation of this Geometry type
     virtual std::string getGeometryType() const = 0; //Abstract
 
-    /// Returns whether the Geometry contains curved components
+    /// Returns whether the Geometry contains arcs
     virtual bool hasCurvedComponents() const;
+
+    /// Returns whether the Geometry contains curved geometry types,
+    /// regardless of whether they actually contain any arcs.
+    virtual bool hasCurvedTypes() const;
 
     /// Return an integer representation of this Geometry type
     virtual GeometryTypeId getGeometryTypeId() const = 0; //Abstract
@@ -333,6 +342,20 @@ public:
     getGeometryN(std::size_t /*n*/) const
     {
         return this;
+    }
+
+    /// Compute an approximation of the Geometry that contains no arcs.
+    /// If the Geometry already contains no arcs, a copy will be returned.
+    std::unique_ptr<Geometry> getLinearized(const algorithm::CurveToLineParams& params) const
+    {
+        return std::unique_ptr<Geometry>(getLinearizedImpl(params));
+    }
+
+    /// Attempt to replace linear sections of a geometry with arcs, where possible.
+    /// Any arcs that already exist in the Geometry will be retained unmodified.
+    std::unique_ptr<Geometry> getCurved(const algorithm::LineToCurveParams& params) const
+    {
+        return std::unique_ptr<Geometry>(getCurvedImpl(params));
     }
 
     /**
@@ -389,7 +412,9 @@ public:
         return t == GEOS_GEOMETRYCOLLECTION ||
                t == GEOS_MULTIPOINT ||
                t == GEOS_MULTILINESTRING ||
-               t == GEOS_MULTIPOLYGON;
+               t == GEOS_MULTIPOLYGON ||
+               t == GEOS_MULTICURVE ||
+               t == GEOS_MULTISURFACE;
     }
 
     static GeometryTypeId multiTypeId(GeometryTypeId typeId) {
@@ -397,6 +422,9 @@ public:
             case GEOS_POINT: return GEOS_MULTIPOINT;
             case GEOS_LINESTRING: return GEOS_MULTILINESTRING;
             case GEOS_POLYGON: return GEOS_MULTIPOLYGON;
+            case GEOS_CIRCULARSTRING:
+            case GEOS_COMPOUNDCURVE: return GEOS_MULTICURVE;
+            case GEOS_CURVEPOLYGON: return GEOS_MULTISURFACE;
             default: return typeId;
         }
     }
@@ -725,8 +753,14 @@ public:
      *
      * @see UnaryUnionOp
      */
-    Ptr Union() const;
+    Ptr Union(geos::util::ProgressFunction* progressFunction) const;
     // throw(IllegalArgumentException *, TopologyException *);
+
+    Ptr Union() const
+    {
+        geos::util::ProgressFunction* progressFunction = nullptr;
+        return Union(progressFunction);
+    }
 
     /**
      * \brief
@@ -896,6 +930,10 @@ protected:
 
     /// Make a geometry with coordinates in reverse order
     virtual Geometry* reverseImpl() const = 0;
+
+    virtual Geometry* getLinearizedImpl(const algorithm::CurveToLineParams&) const = 0;
+
+    virtual Geometry* getCurvedImpl(const algorithm::LineToCurveParams&) const = 0;
 
     /// Returns true if the array contains any non-empty Geometrys.
     template<typename T>

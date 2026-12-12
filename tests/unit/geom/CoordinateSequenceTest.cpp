@@ -1536,4 +1536,143 @@ void object::test<56>
     ensure_equals_xyz(seq1.getAt(3), Coordinate{10, 11, DoubleNotANumber});
 }
 
+template<>
+template<>
+void object::test<57>()
+{
+    set_test_name("CoordinateSequence::forEachSegment called on empty CoordinateSequence");
+
+    CoordinateSequence empty;
+    empty.forEachSegment([](const auto&, const auto&) {
+        fail();
+    });
+}
+
+template<>
+template<>
+void object::test<58>()
+{
+    set_test_name("CoordinateSequence::forEachSegment called on single-point CoordinateSequence");
+
+    CoordinateSequence seq;
+    seq.add(CoordinateXY{3, 6});
+    seq.forEachSegment([](const auto&, const auto&) {
+        fail();
+    });
+}
+
+template<>
+template<>
+void object::test<59>()
+{
+    set_test_name("CoordinateSequence::forEachSegment basic test");
+
+    CoordinateSequence seq;
+    seq.add(CoordinateXY{0, 0});
+    seq.add(CoordinateXY{3, 0});
+    seq.add(CoordinateXY{3, 5});
+
+    double length = 0;
+    seq.forEachSegment([&length](const auto& p0, const auto& p1) {
+        length += p0.distance(p1);
+    });
+
+    ensure_equals(length, 8);
+}
+
+template<>
+template<>
+void object::test<60>()
+{
+    set_test_name("Z/M accessors on XY sequence");
+
+    CoordinateSequence seq(0, false, false);
+    seq.add(CoordinateXY{0, 0});
+    seq.add(CoordinateXY{3, 0});
+
+    seq.setZ(0, 500);
+    seq.setM(0, 501);
+
+    ensure(std::isnan(seq.getZ(0)));
+    ensure(std::isnan(seq.getM(0)));
+}
+
+template<>
+template<>
+void object::test<61>()
+{
+    set_test_name("Z/M accessors on XYZM sequence");
+
+    CoordinateSequence seq(0, true, true);
+    seq.add(CoordinateXY{0, 0});
+    seq.add(CoordinateXY{3, 0});
+
+    seq.setZ(0, 500);
+    seq.setM(0, 501);
+
+    ensure_equals(seq.getZ(0), 500);
+    ensure_equals(seq.getM(0), 501);
+
+    ensure(std::isnan(seq.getZ(1)));
+    ensure(std::isnan(seq.getM(1)));
+}
+
+template<>
+template<>
+void object::test<62>
+()
+{
+    set_test_name("CoordinateSequence::swap");
+
+    CoordinateSequence seq = CoordinateSequence::XYZM(0);
+    CoordinateXYZM p0{1,2,3,4};
+    CoordinateXYZM p1{5,6,7,8};
+    CoordinateXYZM p2{9,10,11,12};
+    seq.add(p0);
+    seq.add(p1);
+    seq.add(p2);
+
+    seq.swap(1, 1);
+    ensure_equals_xyzm(seq.getAt<CoordinateXYZM>(0), p0);
+    ensure_equals_xyzm(seq.getAt<CoordinateXYZM>(1), p1);
+    ensure_equals_xyzm(seq.getAt<CoordinateXYZM>(2), p2);
+
+    seq.swap(2, 1);
+    ensure_equals_xyzm(seq.getAt<CoordinateXYZM>(0), p0);
+    ensure_equals_xyzm(seq.getAt<CoordinateXYZM>(1), p2);
+    ensure_equals_xyzm(seq.getAt<CoordinateXYZM>(2), p1);
+}
+
+template<>
+template<>
+void object::test<63>()
+{
+    set_test_name("setZM: add ZM to XY sequence");
+
+    CoordinateSequence seq(0, false, false);
+    seq.add(CoordinateXY{1, 2});
+    seq.add(CoordinateXY{3, 4});
+    seq.setZM(true, true);
+
+    ensure_equals_xyzm(seq.getAt<CoordinateXYZM>(0), CoordinateXYZM(1, 2, DoubleNotANumber, DoubleNotANumber));
+    ensure_equals_xyzm(seq.getAt<CoordinateXYZM>(1), CoordinateXYZM(3, 4, DoubleNotANumber, DoubleNotANumber));
+}
+
+template<>
+template<>
+void object::test<64>()
+{
+    set_test_name("setZM: remove Z from XY sequence with hidden Z value");
+
+    CoordinateSequence seq(0, false, false);
+    seq.add(CoordinateXY{1, 2});
+    seq.add(Coordinate{3, 4, 5});
+
+    seq.setZM(false, false);
+
+    ensure_equals_xyz(seq.getAt<Coordinate>(0), Coordinate(1, 2, DoubleNotANumber));
+    ensure_equals_xyz(seq.getAt<Coordinate>(1), Coordinate(3, 4, DoubleNotANumber));
+}
+
+
 } // namespace tut

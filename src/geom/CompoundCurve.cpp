@@ -3,7 +3,7 @@
  * GEOS - Geometry Engine Open Source
  * http://geos.osgeo.org
  *
- * Copyright (C) 2024 ISciences, LLC
+ * Copyright (C) 2024-2026 ISciences, LLC
  *
  * This is free software; you can redistribute and/or modify it under
  * the terms of the GNU Lesser General Public Licence as published
@@ -14,11 +14,16 @@
 
 #include <sstream>
 
+#include <geos/algorithm/Orientation.h>
+#include <geos/geom/CircularArc.h>
 #include <geos/geom/CompoundCurve.h>
 #include <geos/geom/CoordinateFilter.h>
+#include <geos/geom/CircularString.h>
 #include <geos/geom/GeometryFactory.h>
 #include <geos/operation/BoundaryOp.h>
+#include <geos/operation/split/SplitLinealAtPoint.h>
 #include <geos/util.h>
+
 
 namespace geos {
 namespace geom {
@@ -82,12 +87,23 @@ CompoundCurve::apply_rw(const CoordinateFilter* cf)
     for (auto& curve : curves) {
         curve->apply_rw(cf);
     }
+    validateConstruction();
 }
 
 void
-CompoundCurve::apply_rw(CoordinateSequenceFilter&)
+CompoundCurve::apply_rw(CoordinateSequenceFilter& csf)
 {
-    throw util::UnsupportedOperationException();
+    bool geometryChanged = false;
+    for (auto& curve : curves) {
+        curve->apply_rw(csf);
+        geometryChanged |= csf.isGeometryChanged();
+    }
+
+    validateConstruction();
+
+    if (geometryChanged) {
+        geometryChangedAction();
+    }
 }
 
 std::unique_ptr<CompoundCurve>
@@ -202,6 +218,30 @@ CompoundCurve::getCurveN(std::size_t i) const
     return curves[i].get();
 }
 
+const CoordinateXY&
+CompoundCurve::getEndCoordinate() const
+{
+    for (std::size_t i = curves.size(); i != 0; i--) {
+        if (!curves[i-1]->isEmpty()) {
+            return curves[i-1]->getCoordinatesRO()->back<CoordinateXY>();
+        }
+    }
+
+    return CoordinateXY::getNull();
+}
+
+std::unique_ptr<Point>
+CompoundCurve::getEndPoint() const
+{
+    for (std::size_t i = curves.size(); i != 0; i--) {
+        if (!curves[i-1]->isEmpty()) {
+            return curves[i-1]->getEndPoint();
+        }
+    }
+
+    return nullptr;
+}
+
 std::string
 CompoundCurve::getGeometryType() const
 {
@@ -224,6 +264,30 @@ CompoundCurve::getLength() const
     return sum;
 }
 
+LineString*
+CompoundCurve::getLinearizedImpl(const algorithm::CurveToLineParams& params) const
+{
+    auto seq = std::make_shared<CoordinateSequence>(0, hasZ(), hasM());
+    for (const auto& curve : curves) {
+        const CoordinateSequence* curveSeq = curve->getCoordinatesRO();
+
+        if (seq->isEmpty()) {
+            seq->add(*curveSeq, static_cast<size_t>(0), 0);
+        }
+
+        if (curve->isCurved()) {
+            const CircularString* cs = detail::down_cast<const CircularString*>(curve.get());
+
+            for (const auto& arc : cs->getArcs()) {
+                arc.addLinearizedPoints(*seq, params);
+            }
+        } else {
+            seq->add(*curveSeq, 1, curveSeq->size() - 1);
+        }
+    }
+    return getFactory()->createLineString(std::move(seq)).release();
+}
+
 std::size_t
 CompoundCurve::getNumCurves() const
 {
@@ -238,6 +302,30 @@ CompoundCurve::getNumPoints() const
         n += curve->getNumPoints();
     }
     return n;
+}
+
+const CoordinateXY&
+CompoundCurve::getStartCoordinate() const
+{
+    for (const auto& curve : curves) {
+        if (!curve->isEmpty()) {
+            return curve->getCoordinatesRO()->front<CoordinateXY>();
+        }
+    }
+
+    return CoordinateXY::getNull();
+}
+
+std::unique_ptr<Point>
+CompoundCurve::getStartPoint() const
+{
+    for (const auto& curve : curves) {
+        if (!curve->isEmpty()) {
+            return curve->getStartPoint();
+        }
+    }
+
+    return nullptr;
 }
 
 bool
@@ -291,7 +379,99 @@ CompoundCurve::isEmpty() const
 void
 CompoundCurve::normalize()
 {
-    throw util::UnsupportedOperationException();
+    if (isEmpty()) {
+        return;
+    }
+
+    if (isClosed()) {
+        normalizeClosed();
+        return;
+    }
+
+    const CoordinateXY& firstPt = curves.front()->getCoordinatesRO()->front<CoordinateXY>();
+    const CoordinateXY& lastPt = curves.back()->getCoordinatesRO()->back<CoordinateXY>();
+
+    if (firstPt.compareTo(lastPt) > 0) {
+        reverseInPlace();
+    }
+}
+
+
+void
+CompoundCurve::normalizeClosed()
+{
+    std::size_t minCurve = 0;
+    std::size_t minInd = 0;
+    const CoordinateXY* minPt = nullptr;
+
+    auto orientationPoints = getCoordinates();
+
+    // TODO: Avoid copying all coordinates here.
+    // Would require updating Orientation::isCCW to take an iterator
+    if (orientationPoints->size() >= 4 && algorithm::Orientation::isCCW(orientationPoints.get())) {
+        reverseInPlace();
+    }
+
+    for (std::size_t iCurve = 0; iCurve < curves.size(); iCurve++) {
+        const CoordinateSequence* curvePts = curves[iCurve]->getCoordinatesRO();
+
+        auto nPts = curvePts == nullptr ? 0 : curvePts->size();
+
+        std::size_t step = curves[iCurve]->getGeometryTypeId() == GEOS_CIRCULARSTRING ? 2 : 1;
+
+        for (std::size_t i = 0 ; i < nPts; i += step) {
+            const CoordinateXY* pt = &curvePts->getAt<CoordinateXY>(i);
+            if (minPt == nullptr || pt->compareTo(*minPt) < 0) {
+                minPt = pt;
+                minCurve = iCurve;
+                minInd = i;
+            }
+        }
+    }
+
+    if (minCurve == 0 && minInd == 0) {
+        return;
+    }
+
+    std::vector<std::unique_ptr<SimpleCurve>> newCurves;
+    std::unique_ptr<SimpleCurve> finalCurve;
+    if (minInd == 0) {
+        newCurves.push_back(std::move(curves[minCurve]));
+    } else if (minInd == curves[minCurve]->getNumPoints() - 1) {
+        finalCurve = std::move(curves[minCurve]);
+    } else {
+        auto split = operation::split::SplitLinealAtPoint::splitSimpleCurveAtVertex(*curves[minCurve], minInd);
+        newCurves.push_back(std::move(split.second));
+        finalCurve = std::move(split.first);
+    }
+
+    for (std::size_t i = minCurve + 1; i < curves.size(); i++) {
+        newCurves.push_back(std::move(curves[i]));
+    }
+    for (std::size_t i = 0; i < minCurve; i++) {
+        newCurves.push_back(std::move(curves[i]));
+    }
+    if (finalCurve) {
+        newCurves.push_back(std::move(finalCurve));
+    }
+
+    curves = std::move(newCurves);
+}
+
+std::unique_ptr<Point>
+CompoundCurve::getPointN(std::size_t n) const
+{
+    for (const auto& curve : curves) {
+        if (n < curve->getNumPoints()) {
+            return curve->getCoordinatesRO()->applyAt(n, [this](const auto& c) {
+                return getFactory()->createPoint(c);
+            });
+        }
+
+        n -= curve->getNumPoints();
+    }
+
+    return nullptr;
 }
 
 std::unique_ptr<CompoundCurve>
@@ -310,6 +490,16 @@ CompoundCurve::reverseImpl() const
 
     return getFactory()->createCompoundCurve(std::move(reversed)).release();
 }
+
+void
+CompoundCurve::reverseInPlace()
+{
+    std::reverse(curves.begin(), curves.end());
+    for (auto& curve: curves) {
+        curve = curve->reverse();
+    }
+}
+
 
 void
 CompoundCurve::validateConstruction() const

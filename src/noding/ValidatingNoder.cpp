@@ -14,7 +14,6 @@
 
 #include <geos/noding/FastNodingValidator.h>
 #include <geos/noding/ValidatingNoder.h>
-#include <geos/algorithm/LineIntersector.h>
 #include <geos/noding/SegmentString.h>
 
 
@@ -24,9 +23,10 @@
 namespace geos {
 namespace noding { // geos.noding
 
+ValidatingNoder::~ValidatingNoder() = default;
 
 void
-ValidatingNoder::computeNodes(std::vector<SegmentString*>* segStrings)
+ValidatingNoder::computeNodes(const std::vector<SegmentString*>& segStrings)
 {
     noder.computeNodes(segStrings);
     nodedSS = noder.getNodedSubstrings();
@@ -34,26 +34,21 @@ ValidatingNoder::computeNodes(std::vector<SegmentString*>* segStrings)
 }
 
 void
-ValidatingNoder::validate()
+ValidatingNoder::validate() const
 {
-    FastNodingValidator nv(*nodedSS);
+    FastNodingValidator nv(nodedSS);
     try {
         nv.checkValid();
     }
     catch (const std::exception &) {
-        for (SegmentString* ss: *nodedSS) {
-            delete ss;
-        }
-        delete nodedSS;
-        nodedSS = nullptr;
         throw;
     }
 }
 
-std::vector<SegmentString*>*
-ValidatingNoder::getNodedSubstrings() const
+std::vector<std::unique_ptr<SegmentString>>
+ValidatingNoder::getNodedSubstrings()
 {
-    return nodedSS;
+    return std::move(nodedSS);
 }
 
 

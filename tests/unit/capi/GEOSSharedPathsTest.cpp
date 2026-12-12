@@ -89,15 +89,61 @@ template<>
 template<>
 void object::test<4>()
 {
+    set_test_name("curved inputs");
+    useContext();
+
     geom1_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
-    geom2_ = fromWKT("LINESTRING (1 0, 2 1)");
+    geom2_ = fromWKT("COMPOUNDCURVE ((4 0, 2 0), CIRCULARSTRING (2 0, 1 1, 0 0))");
+
+    ensure(geom1_);
+    ensure(geom2_);
+
+    result_ = GEOSSharedPaths_r(ctxt_, geom1_, geom2_);
+    ensure("curved geometry not supported", result_ == nullptr);
+
+    useCurveConversion();
+
+    result_ = GEOSSharedPaths_r(ctxt_, geom1_, geom2_);
+    ensure(result_);
+
+    // result remains linear because segments are represented as
+    // a MultiLineString, not a LineString.
+}
+
+template<>
+template<>
+void object::test<5>() {
+    set_test_name("Z/M values taken from first input");
+
+    geom1_ = fromWKT("LINESTRING ZM (0 1 5 4, 0 0 6 5, 1 0 7 6, 1 1 8 7)");
+    geom2_ = fromWKT("LINESTRING ZM (0 -1 3 8, 0 0 2 9, 1 0 1 10, 1 -1 0 11)");
 
     ensure(geom1_);
     ensure(geom2_);
 
     result_ = GEOSSharedPaths(geom1_, geom2_);
-    ensure("curved geometry not supported", result_ == nullptr);
+
+    expected_ = fromWKT("GEOMETRYCOLLECTION(MULTILINESTRING ZM ((0 0 6 5, 1 0 7 6)), MULTILINESTRING EMPTY)");
+    ensure_geometry_equals_identical(result_, expected_);
 }
+
+template<>
+template<>
+void object::test<6>() {
+    set_test_name("Z/M values taken from second input");
+
+    geom1_ = fromWKT("LINESTRING (0 1, 0 0, 1 0, 1 1)");
+    geom2_ = fromWKT("LINESTRING ZM (0 -1 3 8, 0 0 2 9, 1 0 1 10, 1 -1 0 11)");
+
+    ensure(geom1_);
+    ensure(geom2_);
+
+    result_ = GEOSSharedPaths(geom1_, geom2_);
+
+    expected_ = fromWKT("GEOMETRYCOLLECTION(MULTILINESTRING ZM ((0 0 2 9, 1 0 1 10)), MULTILINESTRING EMPTY)");
+    ensure_geometry_equals_identical(result_, expected_);
+}
+
 
 } // namespace tut
 

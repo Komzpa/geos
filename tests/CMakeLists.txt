@@ -10,3 +10,4 @@
 ################################################################################
 add_subdirectory(unit)
 add_subdirectory(xmltester)
+add_subdirectory(fuzz)

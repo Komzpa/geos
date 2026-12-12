@@ -40,12 +40,11 @@ namespace noding { // geos.noding
 
 /*public*/
 void
-MCIndexNoder::computeNodes(SegmentString::NonConstVect* inputSegStrings)
+MCIndexNoder::computeNodes(const std::vector<SegmentString*>& inputSegStrings)
 {
     nodedSegStrings = inputSegStrings;
-    assert(nodedSegStrings);
 
-    for (const auto& s : *nodedSegStrings) {
+    for (const auto& s : nodedSegStrings) {
         add(s);
     }
 
@@ -84,7 +83,7 @@ MCIndexNoder::add(SegmentString* segStr)
     // std::vector<std::unique_ptr<MonotoneChain>> segChains;
 
     // segChains will contain newly allocated MonotoneChain objects
-    MonotoneChainBuilder::getChains(segStr->getCoordinates(),
+    MonotoneChainBuilder::getChains(segStr->getCoordinates().get(),
                                     segStr, monoChains);
 
 }

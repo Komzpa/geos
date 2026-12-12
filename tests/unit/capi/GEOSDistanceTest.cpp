@@ -9,7 +9,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#if !defined(MISSING_FENV)
+#define HAVE_FENV
 #include <fenv.h>
+#endif
 #include <cmath>
 
 #include "capi_test_utils.h"
@@ -119,8 +122,10 @@ void object::test<4>
     geom1_ = fromWKT("POINT (0 0)");
     geom2_ = fromWKT("POINT (1 1)");
 
+#ifdef HAVE_FENV
     // clear all floating point exceptions
     feclearexcept (FE_ALL_EXCEPT);
+#endif
 
     double d;
     int status = GEOSDistance(geom1_, geom2_, &d);
@@ -128,9 +133,11 @@ void object::test<4>
     ensure_equals(status, 1);
     ensure_equals(d, std::sqrt(2));
 
+#ifdef FE_OVERFLOW
     // check for floating point overflow exceptions
     int raised = fetestexcept(FE_OVERFLOW);
     ensure_equals(raised & FE_OVERFLOW, 0);
+#endif
 }
 
 // same distance between boundables should not raise floating point exception
@@ -142,8 +149,10 @@ void object::test<5>
     geom1_ = fromWKT("LINESTRING (0 0, 1 1)");
     geom2_ = fromWKT("LINESTRING (2 1, 1 2)");
 
+#ifdef HAVE_FENV
     // clear all floating point exceptions
     feclearexcept (FE_ALL_EXCEPT);
+#endif
 
     double d;
     int status = GEOSDistance(geom1_, geom2_, &d);
@@ -151,24 +160,44 @@ void object::test<5>
     ensure_equals(status, 1);
     // ensure_equals(d, std::sqrt(2));
 
+#ifdef FE_OVERFLOW
     // check for floating point overflow exceptions
     int raised = fetestexcept(FE_OVERFLOW);
     ensure_equals(raised & FE_OVERFLOW, 0);
+#endif
 }
 
 template<>
 template<>
 void object::test<6>()
 {
+    set_test_name("curved inputs");
+
     geom1_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
-    geom2_ = fromWKT("LINESTRING (1 1.0001, 2 1)");
+    geom2_ = fromWKT("LINESTRING (1 2, 2 2)");
+
+    double dist;
+    int ret = GEOSDistance(geom1_, geom2_, &dist);
+    ensure_equals(ret, 1);;
+
+    ensure_equals(dist, 1.0);
+}
+
+template<>
+template<>
+void object::test<7>()
+{
+    set_test_name("distance calculated in 2D only");
+
+    geom1_ = fromWKT("POINT ZM (0 0 1 2)");
+    geom2_ = fromWKT("POINT ZM (3 4 7 9)");
 
     ensure(geom1_);
     ensure(geom2_);
 
     double dist;
-    int ret = GEOSDistance(geom1_, geom2_, &dist);
-    ensure_equals("curved geometry not supported", ret, 0);
+    ensure_equals(GEOSDistance(geom1_, geom2_, &dist), 1);
+    ensure_equals(dist, 5.0);
 }
 
 } // namespace tut
