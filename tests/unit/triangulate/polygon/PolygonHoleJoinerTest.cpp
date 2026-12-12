@@ -12,6 +12,8 @@
 // #include <geos/io/WKTWriter.h>
 #include <geos/triangulate/polygon/PolygonHoleJoiner.h>
 #include <geos/util.h>
+#include <geos/util/GEOSException.h>
+#include <geos/util/Interrupt.h>
 
 using geos::triangulate::polygon::PolygonHoleJoiner;
 using geos::geom::CoordinateSequence;
@@ -165,5 +167,48 @@ void object::test<9>()
 }
 
 
+
+template<>
+template<>
+void object::test<10>()
+{
+    set_test_name("interrupt hole joining");
+
+    auto poly = r.read<Polygon>(
+        "POLYGON ((0 0, 10 0, 10 10, 0 10, 0 0), "
+        "(1 1, 2 1, 2 2, 1 2, 1 1), "
+        "(4 4, 5 4, 5 5, 4 5, 4 4))");
+
+    struct InterruptGuard {
+        InterruptGuard(geos::util::CurrentThreadInterrupt::ThreadCallback* cb, void* data) {
+            geos::util::CurrentThreadInterrupt::registerCallback(cb, data);
+        }
+        ~InterruptGuard() {
+            geos::util::CurrentThreadInterrupt::registerCallback(nullptr, nullptr);
+        }
+    };
+
+    int checks = 0;
+    bool interrupted = false;
+    {
+        InterruptGuard guard([](void* data) {
+            return static_cast<int>(++*static_cast<int*>(data) >= 2);
+        }, &checks);
+
+        try {
+            PolygonHoleJoiner::join(poly.get());
+        }
+        catch (const geos::util::GEOSException& e) {
+            ensure_equals(std::string(e.what()), std::string("InterruptedException: Interrupted!"));
+            interrupted = true;
+        }
+    }
+
+    ensure("hole joining was not interrupted", interrupted);
+    ensure_equals(checks, 2);
+
+    auto joined = PolygonHoleJoiner::join(poly.get());
+    ensure(joined != nullptr);
+}
 
 } // namespace tut
