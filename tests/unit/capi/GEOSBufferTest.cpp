@@ -23,9 +23,13 @@ struct test_capigeosbuffer_data : public capitest::utility
         : bp_(nullptr)
     {}
 
-    ~test_capigeosbuffer_data()
+    ~test_capigeosbuffer_data() override
     {
-        GEOSBufferParams_destroy(bp_);
+        if (ctxt_) {
+            GEOSBufferParams_destroy_r(ctxt_, bp_);
+        } else {
+            GEOSBufferParams_destroy(bp_);
+        }
     }
 
 };
@@ -436,10 +440,15 @@ void object::test<24>()
     std::string wkb("0106000020E61000000100000001030000000100000005000000000000000000F07F000000000000F07F000000000000F07F000000000000F07F000000000000F07F000000000000F07F000000000000F07F000000000000F07F000000000000F07F000000000000F07F");
     geom1_ = GEOSGeomFromHEX_buf(reinterpret_cast<const unsigned char*>(wkb.c_str()), wkb.size());
     ensure(geom1_ != nullptr);
+
+    expected_ = fromWKT("POLYGON EMPTY");
+    ensure(expected_ != nullptr);
+
     geom2_ = GEOSBuffer(geom1_, 20, 8);
-    ensure(geom2_ == nullptr);
+    ensure_geometry_equals(expected_, geom2_, 0.001);
+
     geom3_ = GEOSBuffer(geom1_, -20, 8);
-    ensure(geom3_ == nullptr);
+    ensure_geometry_equals(expected_, geom3_, 0.001);
 }
 
 
@@ -460,11 +469,59 @@ template<>
 template<>
 void object::test<26>()
 {
+    set_test_name("curved input");
+    useContext();
+
+    bp_ = GEOSBufferParams_create_r(ctxt_);
+
     input_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
     ensure(input_ != nullptr);
 
-    result_ = GEOSBuffer(input_, 1, 8);
+    result_ = GEOSBuffer_r(ctxt_, input_, 1, 8);
     ensure(result_ == nullptr);
+
+    result_ = GEOSBufferWithStyle_r(ctxt_, input_, 1, 8,
+        GEOSBUF_CAP_ROUND,
+        GEOSBUF_JOIN_BEVEL,
+        5.0);
+    ensure(result_ == nullptr);
+
+    result_ = GEOSBufferWithParams_r(ctxt_, input_, bp_, 1);
+    ensure(result_ == nullptr);
+
+    useCurveConversion();
+
+    result_ = GEOSBuffer_r(ctxt_, input_, 1, 8);
+    ensure(result_ != nullptr);
+    ensure_equals(GEOSGeomTypeId_r(ctxt_, result_), GEOS_POLYGON);
+    GEOSGeom_destroy_r(ctxt_, result_);
+
+    result_ = GEOSBufferWithStyle_r(ctxt_, input_, 1, 8,
+        GEOSBUF_CAP_ROUND,
+        GEOSBUF_JOIN_BEVEL,
+        5.0);
+    ensure(result_ != nullptr);
+    ensure_equals(GEOSGeomTypeId_r(ctxt_, result_), GEOS_POLYGON);
+    GEOSGeom_destroy_r(ctxt_, result_);
+
+    result_ = GEOSBufferWithParams_r(ctxt_, input_, bp_, 1);
+    ensure(result_ != nullptr);
+    ensure_equals(GEOSGeomTypeId_r(ctxt_, result_), GEOS_POLYGON);
+}
+
+template<>
+template<>
+void object::test<27>()
+{
+    set_test_name("buffer of XYZM geometry is XY");
+
+    input_ = fromWKT("POINT ZM (1 2 3 4)");
+    ensure(input_ != nullptr);
+
+    result_ = GEOSBuffer(input_, 1, 8);
+    ensure(result_ != nullptr);
+    ensure(!GEOSHasZ(result_));
+    ensure(!GEOSHasM(result_));
 }
 
 } // namespace tut

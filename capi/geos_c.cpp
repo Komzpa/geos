@@ -15,6 +15,8 @@
  *
  ***********************************************************************/
 
+#include <geos/algorithm/CurveToLineParams.h>
+#include <geos/algorithm/LineToCurveParams.h>
 #include <geos/geom/prep/PreparedGeometryFactory.h>
 #include <geos/index/strtree/TemplateSTRtree.h>
 #include <geos/io/WKTReader.h>
@@ -43,7 +45,9 @@
 #define GEOSPreparedGeometry geos::geom::prep::PreparedGeometry
 #define GEOSClusterInfo geos::operation::cluster::Clusters
 #define GEOSCoordSequence geos::geom::CoordinateSequence
+#define GEOSCurveToLineParams geos::algorithm::CurveToLineParams
 #define GEOSBufferParams geos::operation::buffer::BufferParameters
+#define GEOSLineToCurveParams geos::algorithm::LineToCurveParams
 #define GEOSSTRtree geos::index::strtree::TemplateSTRtree<void*>
 #define GEOSWKTReader geos::io::WKTReader
 #define GEOSWKTWriter geos::io::WKTWriter
@@ -65,6 +69,11 @@ typedef struct {
     int keepCollapsed;
 } GEOSMakeValidParams;
 
+// Implementation struct for the GEOSisSimpleParams object
+typedef struct {
+    bool findAllLocations;
+    int boundaryNodeRule;
+} GEOSisSimpleParams;
 
 #include "geos_c.h"
 
@@ -122,7 +131,7 @@ extern "C" {
     }
 
     void
-    finishGEOS()
+    finishGEOS(void)
     {
         if(handle != NULL) {
             finishGEOS_r(handle);
@@ -137,13 +146,13 @@ extern "C" {
     }
 
     void
-    GEOS_interruptRequest()
+    GEOS_interruptRequest(void)
     {
         geos::util::Interrupt::request();
     }
 
     void
-    GEOS_interruptCancel()
+    GEOS_interruptCancel(void)
     {
         geos::util::Interrupt::cancel();
     }
@@ -217,6 +226,71 @@ extern "C" {
         return GEOSCoveredBy_r(handle, g1, g2);
     }
 
+    GEOSCurveToLineParams*
+    GEOSCurveToLineParams_create()
+    {
+        return new geos::algorithm::CurveToLineParams;
+    }
+
+    int
+    GEOSCurveToLineParams_setMaxStepDegrees(GEOSCurveToLineParams* params, double tolerance)
+    {
+        return GEOSCurveToLineParams_setMaxStepDegrees_r(handle, params, tolerance);
+    }
+
+    int
+    GEOSCurveToLineParams_setMaxDeviation(GEOSCurveToLineParams* params, double tolerance)
+    {
+        return GEOSCurveToLineParams_setMaxDeviation_r(handle, params, tolerance);
+    }
+
+    void
+    GEOSCurveToLineParams_destroy(GEOSCurveToLineParams* params)
+    {
+        delete params;
+    }
+
+    GEOSGeometry*
+    GEOSCurveToLine(const GEOSGeometry* g, const GEOSCurveToLineParams* params)
+    {
+        return GEOSCurveToLine_r(handle, g, params);
+    }
+
+    GEOSGeometry*
+    GEOSLineToCurve(const GEOSGeometry* g, const GEOSLineToCurveParams* params)
+    {
+        return GEOSLineToCurve_r(handle, g, params);
+    }
+
+    GEOSLineToCurveParams*
+    GEOSLineToCurveParams_create()
+    {
+        return new geos::algorithm::LineToCurveParams;
+    }
+
+    void
+    GEOSLineToCurveParams_destroy(GEOSLineToCurveParams* params)
+    {
+        delete params;
+    }
+
+    int
+    GEOSLineToCurveParams_setRadiusTolerance(GEOSLineToCurveParams* params, double tolerance)
+    {
+        return GEOSLineToCurveParams_setRadiusTolerance_r(handle, params, tolerance);
+    }
+
+    int
+    GEOSLineToCurveParams_setMaxStepDegrees(GEOSLineToCurveParams* params, double tolerance)
+    {
+        return GEOSLineToCurveParams_setMaxStepDegrees_r(handle, params, tolerance);
+    }
+
+    int
+    GEOSLineToCurveParams_setMaxAngleDifferenceDegrees(GEOSLineToCurveParams* params, double tolerance)
+    {
+        return GEOSLineToCurveParams_setMaxAngleDifferenceDegrees_r(handle, params, tolerance);
+    }
 
 //-------------------------------------------------------------------
 // low-level relate functions
@@ -318,9 +392,45 @@ extern "C" {
     }
 
     int
+    GEOSHausdorffDistanceWithPoints(const Geometry* g1, const Geometry* g2, double* dist, double* p1x, double* p1y, double* p2x, double* p2y)
+    {
+        return GEOSHausdorffDistanceWithPoints_r(handle, g1, g2, dist, p1x, p1y, p2x, p2y);
+    }
+
+    int
     GEOSHausdorffDistanceDensify(const Geometry* g1, const Geometry* g2, double densifyFrac, double* dist)
     {
         return GEOSHausdorffDistanceDensify_r(handle, g1, g2, densifyFrac, dist);
+    }
+
+    int
+    GEOSHausdorffDistanceDensifyWithPoints(const Geometry* g1, const Geometry* g2, double densifyFrac, double* dist, double* p1x, double* p1y, double* p2x, double* p2y)
+    {
+        return GEOSHausdorffDistanceDensifyWithPoints_r(handle, g1, g2, densifyFrac, dist, p1x, p1y, p2x, p2y);
+    }
+
+    int
+    GEOSDirectedHausdorffDistance(const Geometry* g1, const Geometry* g2, double* dist)
+    {
+        return GEOSDirectedHausdorffDistance_r(handle, g1, g2, dist);
+    }
+
+    int
+    GEOSDirectedHausdorffDistanceWithPoints(const Geometry* g1, const Geometry* g2, double* dist, double* p1x, double* p1y, double* p2x, double* p2y)
+    {
+        return GEOSDirectedHausdorffDistanceWithPoints_r(handle, g1, g2, dist, p1x, p1y, p2x, p2y);
+    }
+
+    int
+    GEOSDirectedHausdorffDistanceWithin(const Geometry* g1, const Geometry* g2, double maxDistance)
+    {
+        return GEOSDirectedHausdorffDistanceWithin_r(handle, g1, g2, maxDistance);
+    }
+
+    int
+    GEOSSymmetricHausdorffDistance(const Geometry* g1, const Geometry* g2, double* dist)
+    {
+        return GEOSSymmetricHausdorffDistance_r(handle, g1, g2, dist);
     }
 
     int
@@ -463,6 +573,36 @@ extern "C" {
     GEOSisSimpleDetail(const Geometry* g, int returnAllPoints, Geometry** result)
     {
         return GEOSisSimpleDetail_r(handle, g, returnAllPoints, result);
+    }
+
+    GEOSisSimpleParams*
+    GEOSisSimpleParams_create(void)
+    {
+        return GEOSisSimpleParams_create_r(handle);
+    }
+
+    void
+    GEOSisSimpleParams_destroy(GEOSisSimpleParams* parms)
+    {
+        return GEOSisSimpleParams_destroy_r(handle, parms);
+    }
+
+    void
+    GEOSisSimpleParams_setFindAllLocations(GEOSisSimpleParams* params, int val)
+    {
+        return GEOSisSimpleParams_setFindAllLocations_r(handle, params, val);
+    }
+
+    void
+    GEOSisSimpleParams_setBoundaryNodeRule(GEOSisSimpleParams* params, int bnr)
+    {
+        return GEOSisSimpleParams_setBoundaryNodeRule_r(handle, params, bnr);
+    }
+
+    char
+    GEOSisSimpleWithParams(const Geometry *g, const GEOSisSimpleParams* params, Geometry** result)
+    {
+        return GEOSisSimpleWithParams_r(handle, g, params, result);
     }
 
     char
@@ -709,6 +849,12 @@ extern "C" {
     }
 
     Geometry*
+    GEOSSplit(const Geometry* g, const Geometry* edge)
+    {
+        return GEOSSplit_r(handle, g, edge);
+    }
+
+    Geometry*
     GEOSUnionCascaded(const Geometry* g)
     {
         return GEOSUnionCascaded_r(handle, g);
@@ -725,6 +871,13 @@ extern "C" {
     GEOSClipByRect(const Geometry* g, double xmin, double ymin, double xmax, double ymax)
     {
         return GEOSClipByRect_r(handle, g, xmin, ymin, xmax, ymax);
+    }
+
+    Geometry*
+    GEOSSubdivideByGrid(const Geometry* g, double xmin, double ymin, double xmax, double ymax,
+                        unsigned nx, unsigned ny, int include_exterior)
+    {
+        return GEOSSubdivideByGrid_r(handle, g, xmin, ymin, xmax, ymax, nx, ny, include_exterior);
     }
 
     int
@@ -803,6 +956,18 @@ extern "C" {
     GEOSGetGeometryN(const Geometry* g, int n)
     {
         return GEOSGetGeometryN_r(handle, g, n);
+    }
+
+    int
+    GEOSGetNumCurves(const Geometry* g)
+    {
+        return GEOSGetNumCurves_r(handle, g);
+    }
+
+    const Geometry*
+    GEOSGetCurveN(const Geometry* g, int n)
+    {
+        return GEOSGetCurveN_r(handle, g, n);
     }
 
     /*
@@ -992,7 +1157,7 @@ extern "C" {
     }
 
     GEOSMakeValidParams*
-    GEOSMakeValidParams_create()
+    GEOSMakeValidParams_create(void)
     {
         return GEOSMakeValidParams_create_r(handle);
     }
@@ -1028,7 +1193,7 @@ extern "C" {
     }
 
     GEOSCoverageCleanParams*
-    GEOSCoverageCleanParams_create()
+    GEOSCoverageCleanParams_create(void)
     {
         return GEOSCoverageCleanParams_create_r(handle);
     }
@@ -1081,6 +1246,15 @@ extern "C" {
             handle, input);
     }
 
+    GEOSGeometry *
+    GEOSCoverageEdges(
+        const GEOSGeometry * input,
+        int edgetype)
+    {
+        return GEOSCoverageEdges_r(
+            handle, input, edgetype);
+    }
+
     Geometry*
     GEOSRemoveRepeatedPoints(
         const Geometry* g,
@@ -1093,6 +1267,12 @@ extern "C" {
     GEOSLineMerge(const Geometry* g)
     {
         return GEOSLineMerge_r(handle, g);
+    }
+
+    std::size_t*
+    GEOSMinimumSpanningTree(const Geometry* const* geoms, unsigned int ngeoms)
+    {
+        return GEOSMinimumSpanningTree_r(handle, geoms, ngeoms);
     }
 
     Geometry*
@@ -1150,7 +1330,7 @@ extern "C" {
     }
 
     int
-    GEOS_getWKBOutputDims()
+    GEOS_getWKBOutputDims(void)
     {
         return GEOS_getWKBOutputDims_r(handle);
     }
@@ -1162,7 +1342,7 @@ extern "C" {
     }
 
     int
-    GEOS_getWKBByteOrder()
+    GEOS_getWKBByteOrder(void)
     {
         return GEOS_getWKBByteOrder_r(handle);
     }
@@ -1459,7 +1639,7 @@ extern "C" {
 
     /* WKT Reader */
     WKTReader*
-    GEOSWKTReader_create()
+    GEOSWKTReader_create(void)
     {
         return GEOSWKTReader_create_r(handle);
     }
@@ -1484,7 +1664,7 @@ extern "C" {
 
     /* WKT Writer */
     WKTWriter*
-    GEOSWKTWriter_create()
+    GEOSWKTWriter_create(void)
     {
         return GEOSWKTWriter_create_r(handle);
     }
@@ -1533,7 +1713,7 @@ extern "C" {
 
     /* WKB Reader */
     WKBReader*
-    GEOSWKBReader_create()
+    GEOSWKBReader_create(void)
     {
         return GEOSWKBReader_create_r(handle);
     }
@@ -1564,7 +1744,7 @@ extern "C" {
 
     /* WKB Writer */
     WKBWriter*
-    GEOSWKBWriter_create()
+    GEOSWKBWriter_create(void)
     {
         return GEOSWKBWriter_create_r(handle);
     }
@@ -1645,7 +1825,7 @@ extern "C" {
 
     /* GeoJSON Reader */
     GeoJSONReader*
-    GEOSGeoJSONReader_create()
+    GEOSGeoJSONReader_create(void)
     {
         return GEOSGeoJSONReader_create_r(handle);
     }
@@ -1664,7 +1844,7 @@ extern "C" {
 
     /* GeoJSON Writer */
     GeoJSONWriter*
-    GEOSGeoJSONWriter_create()
+    GEOSGeoJSONWriter_create(void)
     {
         return GEOSGeoJSONWriter_create_r(handle);
     }
@@ -1920,37 +2100,37 @@ extern "C" {
     }
 
     geos::geom::Geometry*
-    GEOSGeom_createEmptyPoint()
+    GEOSGeom_createEmptyPoint(void)
     {
         return GEOSGeom_createEmptyPoint_r(handle);
     }
 
     geos::geom::Geometry*
-    GEOSGeom_createEmptyLineString()
+    GEOSGeom_createEmptyLineString(void)
     {
         return GEOSGeom_createEmptyLineString_r(handle);
     }
 
     geos::geom::Geometry*
-    GEOSGeom_createEmptyPolygon()
+    GEOSGeom_createEmptyPolygon(void)
     {
         return GEOSGeom_createEmptyPolygon_r(handle);
     }
 
     geos::geom::Geometry*
-    GEOSGeom_createEmptyCircularString()
+    GEOSGeom_createEmptyCircularString(void)
     {
         return GEOSGeom_createEmptyCircularString_r(handle);
     }
 
     geos::geom::Geometry*
-    GEOSGeom_createEmptyCompoundCurve()
+    GEOSGeom_createEmptyCompoundCurve(void)
     {
         return GEOSGeom_createEmptyCompoundCurve_r(handle);
     }
 
     geos::geom::Geometry*
-    GEOSGeom_createEmptyCurvePolygon()
+    GEOSGeom_createEmptyCurvePolygon(void)
     {
         return GEOSGeom_createEmptyCurvePolygon_r(handle);
     }
@@ -1982,7 +2162,7 @@ extern "C" {
     }
 
     GEOSBufferParams*
-    GEOSBufferParams_create()
+    GEOSBufferParams_create(void)
     {
         return GEOSBufferParams_create_r(handle);
     }
@@ -2072,6 +2252,5 @@ extern "C" {
     {
         return GEOSCoverageSimplifyVW_r(handle, input, tolerance, preserveBoundary);
     }
-
 
 } /* extern "C" */

@@ -3,6 +3,7 @@
 
 // tut
 #include <tut/tut.hpp>
+#include <tut/tut_macros.hpp>
 // geos
 #include <geos/io/WKBReader.h>
 #include <geos/io/WKBWriter.h>
@@ -51,6 +52,22 @@ struct test_wkbwriter_data {
         wkbwriter.setByteOrder(1); // little endian
         wkbwriter.writeHEX(*geom, out);
         ensure_equals(wkt, out.str(), hex );
+    }
+
+    static std::string
+    toHex(const std::string& bytes)
+    {
+        // Simplified implementation of  WKBReader::printHEX
+        // allows us to verify that batching behavior of that function is correct.
+        static constexpr char digits[] = "0123456789ABCDEF";
+
+        std::string hex;
+        for(char ch : bytes) {
+            const unsigned char c = static_cast<unsigned char>(ch);
+            hex += digits[c >> 4];
+            hex += digits[c & 0x0F];
+        }
+        return hex;
     }
 
     void checkHexOutputWithSRID(const std::string& wkt, int srid, const std::string& hex) {
@@ -478,6 +495,94 @@ void object::test<19>
                            "010A0000200E1600000200000001090000000200000001080000000500000000000000000000000000000000000000000000000000004000000000000000000000000000000040000000000000F03F00000000000000400000000000000840000000000000104000000000000008400102000000040000000000000000001040000000000000084000000000000010400000000000001440000000000000F03F000000000000104000000000000000000000000000000000010800000005000000333333333333FB3F000000000000F03F666666666666F63F9A9999999999D93F9A9999999999F93F9A9999999999D93F9A9999999999F93F000000000000E03F333333333333FB3F000000000000F03F");
 }
 
+// includeSRID is kept when writing a collection or a compound curve fails
+// because the output stream throws
+template<>
+template<>
+void object::test<20>
+() {
+    // accepts 20 bytes, then fails
+    struct FixedBuf : std::streambuf {
+        char data[20]{};
+        FixedBuf() { setp(data, data + sizeof data); }
+    };
+
+    geos::io::WKBWriter writer(2, geos::io::ByteOrderValues::ENDIAN_LITTLE, true);
+    auto point = wktreader.read("POINT (1 2)");
+    point->setSRID(4326);
+
+    for (const char *wkt: {
+             "GEOMETRYCOLLECTION (POINT (1 2), LINESTRING (0 0, 1 1))",
+             "COMPOUNDCURVE (CIRCULARSTRING (0 0, 1 1, 2 0), (2 0, 3 0))"
+         }) {
+        auto geom = wktreader.read(wkt);
+        geom->setSRID(3857);
+
+        FixedBuf buf;
+        std::ostream os(&buf);
+        os.exceptions(std::ios::badbit | std::ios::failbit);
+        ensure_THROW(writer.write(*geom, os), std::ios_base::failure);
+        ensure("getIncludeSRID() should be set after writing " + std::string(wkt), writer.getIncludeSRID());
+        std::stringstream out;
+        writer.writeHEX(*point, out);
+        ensure_equals(wkt, out.str(), "0101000020E6100000000000000000F03F0000000000000040");
+    }
+}
+
+// printHEX at sizes around its 4096-byte block
+template<>
+template<>
+void object::test<21>
+()
+{
+    const std::size_t sizes[] = {0, 1, 4095, 4096, 4097, 8192, 8193};
+
+    for(std::size_t size : sizes) {
+        std::string bytes(size, '\0');
+        for(std::size_t i = 0; i < size; ++i) {
+            bytes[i] = static_cast<char>((i * 37 + 11) & 0xFF);
+        }
+
+        // printHEX converts the whole stream and restores its position
+        std::stringstream in(bytes);
+        in.seekg(static_cast<std::streamoff>(size / 2));
+        std::stringstream out;
+        geos::io::WKBReader::printHEX(in, out);
+
+        ensure_equals(out.str(), toHex(bytes));
+        ensure("input stream good", in.good());
+        ensure_equals(static_cast<long>(in.tellg()), static_cast<long>(size / 2));
+    }
+}
+
+// printHEX output stream formatting
+template<>
+template<>
+void object::test<22>
+()
+{
+    // A width on the output stream pads the first digit, then resets
+    {
+        std::stringstream in(std::string("\x01\xAB", 2));
+        std::stringstream out;
+        out << "x";
+        out.width(6);
+        out.fill('*');
+        geos::io::WKBReader::printHEX(in, out);
+        ensure_equals(out.str(), "x*****01AB");
+        ensure_equals(static_cast<long>(out.width()), 0L);
+    }
+
+    // Empty input writes nothing and leaves the width set
+    {
+        std::stringstream in;
+        std::stringstream out;
+        out.width(6);
+        geos::io::WKBReader::printHEX(in, out);
+        ensure_equals(out.str(), "");
+        ensure_equals(static_cast<long>(out.width()), 6L);
+    }
+}
 
 } // namespace tut
 

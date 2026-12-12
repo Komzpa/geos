@@ -12,6 +12,14 @@
 cmake_minimum_required(VERSION 3.15)
 
 #-----------------------------------------------------------------------------
+# Diagnostic info, shown with: cmake --log-level VERBOSE ...
+#-----------------------------------------------------------------------------
+message(VERBOSE "CMAKE_VERSION: ${CMAKE_VERSION}")
+message(VERBOSE "CMAKE_GENERATOR: ${CMAKE_GENERATOR}")
+message(VERBOSE "CMAKE_C_COMPILER: ${CMAKE_C_COMPILER}")
+message(VERBOSE "CMAKE_CXX_COMPILER: ${CMAKE_CXX_COMPILER}")
+
+#-----------------------------------------------------------------------------
 # Version
 #-----------------------------------------------------------------------------
 file(READ Version.txt _version_txt)
@@ -78,6 +86,38 @@ message(STATUS "GEOS: Version ${GEOS_VERSION}")
 message(STATUS "GEOS: C API Version ${CAPI_VERSION}")
 message(STATUS "GEOS: JTS port ${JTS_PORT}")
 
+# Generate revision information from git
+execute_process(
+  COMMAND git describe --tags --always
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  OUTPUT_VARIABLE _git_describe
+  ERROR_VARIABLE _git_describe_err
+)
+# Strip any trailing newline/whitespace from the description
+string(STRIP "${_git_describe}" _git_describe_stripped)
+
+set(GEOS_REVISION "${_git_describe_stripped}" CACHE STRING "git describe output")
+
+# Check if the working tree is dirty
+execute_process(
+  COMMAND git diff --quiet
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  RESULT_VARIABLE _diff_rc
+)
+if(NOT _diff_rc EQUAL 0)
+  set(GEOS_REVISION "${GEOS_REVISION} (dirty)")
+else()
+  # Also check for untracked files
+  execute_process(
+    COMMAND git status --porcelain
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    OUTPUT_VARIABLE _status
+  )
+  if(_status MATCHES "\\?\\?")
+    set(GEOS_REVISION "${GEOS_REVISION} (dirty)")
+  endif()
+endif()
+
 if(CMAKE_VERSION VERSION_LESS 3.21)
   if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     set(PROJECT_IS_TOP_LEVEL ON)
@@ -121,6 +161,12 @@ include(CMakeDependentOption)
 
 ## CMake global variables
 option(BUILD_SHARED_LIBS "Build GEOS with shared libraries" ON)
+if(BUILD_SHARED_LIBS)
+  message(STATUS "GEOS: Building shared libraries")
+else()
+  message(STATUS "GEOS: Building static libraries")
+endif()
+
 set(CMAKE_CXX_STANDARD 17 CACHE STRING "C++ standard version to use (minimum requirement is c++17)")
 
 ## GEOS custom variables
@@ -179,9 +225,22 @@ set(CMAKE_CXX_FLAGS_ASAN "${CMAKE_CXX_FLAGS_DEBUG}  -g -O0 -fsanitize=address -f
 set(CMAKE_EXE_LINKER_FLAGS_ASAN "${CMAKE_EXE_LINKER_FLAGS_DEBUG} -fsanitize=address")
 set(CMAKE_SHARED_LINKER_FLAGS_ASAN "${CMAKE_SHARED_LINKER_FLAGS_DEBUG} -fsanitize=address")
 
+#-----------------------------------------------------------------------------
+# Add UBSAN build option
+#-----------------------------------------------------------------------------
+
+set(CMAKE_C_FLAGS_UBSAN "${CMAKE_C_FLAGS_DEBUG} -fsanitize=undefined")
+set(CMAKE_CXX_FLAGS_UBSAN "${CMAKE_CXX_FLAGS_DEBUG} -fsanitize=undefined")
+set(CMAKE_EXE_LINKER_FLAGS_UBSAN "${CMAKE_EXE_LINKER_FLAGS_DEBUG} -fsanitize=undefined")
+set(CMAKE_SHARED_LINKER_FLAGS_UBSAN "${CMAKE_SHARED_LINKER_FLAGS_DEBUG} -fsanitize=undefined")
+
+#-----------------------------------------------------------------------------
+# Add ASAN and UBSAN as explicit items in menu
+#-----------------------------------------------------------------------------
+
 get_property(_cmake_build_type_is_cache CACHE CMAKE_BUILD_TYPE PROPERTY TYPE)
 if (_cmake_build_type_is_cache)
-  set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release" "MinSizeRel" "RelWithDebInfo" "ASAN")
+  set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release" "MinSizeRel" "RelWithDebInfo" "ASAN" "UBSAN")
 endif()
 unset(_cmake_build_type_is_cache)
 
@@ -229,6 +288,24 @@ target_compile_options(geos_cxx_flags INTERFACE
 # any non-debug build. Use a generator expression so that this
 # works with multi-configuration generators.
 target_compile_definitions(geos_cxx_flags INTERFACE $<$<NOT:$<CONFIG:Debug>>:NDEBUG>)
+
+# OpenMP SIMD
+include(CheckCXXCompilerFlag)
+
+if(MSVC)
+  set(SIMD_FLAGS "/openmp:experimental")
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
+  set(SIMD_FLAGS "-qopenmp-simd")
+else()
+  set(SIMD_FLAGS "-fopenmp-simd")
+endif()
+
+check_cxx_compiler_flag(${SIMD_FLAGS} COMPILER_HAS_SIMD)
+if(COMPILER_HAS_SIMD)
+  target_compile_options(geos_cxx_flags INTERFACE ${SIMD_FLAGS})
+  target_compile_definitions(geos_cxx_flags INTERFACE HAVE_OPEN_SIMD)
+endif()
+
 
 #-----------------------------------------------------------------------------
 # Target geos_developer_cxx_flags: developer mode compilation flags
@@ -318,6 +395,12 @@ include(CheckLibraryExists)
 check_library_exists(m pow "" HAVE_LIBM)
 
 #-----------------------------------------------------------------------------
+# Extra include
+#-----------------------------------------------------------------------------
+include(CheckIncludeFileCXX)
+check_include_file_cxx(cfenv HAVE_FENV_H)
+
+#-----------------------------------------------------------------------------
 # Target geos: C++ API library
 #-----------------------------------------------------------------------------
 add_library(geos "")
@@ -369,6 +452,18 @@ if(BUILD_SHARED_LIBS)
     PRIVATE $<$<BOOL:${WIN32}>:GEOS_DLL_EXPORT>)
 
   set_target_properties(geos_c PROPERTIES VERSION ${CAPI_VERSION})
+
+  # See https://github.com/libgeos/geos/issues/1435
+  if(NOT DEFINED CMAKE_INSTALL_RPATH)
+    # Use relative rpath
+    if(APPLE)
+      set_target_properties(geos_c PROPERTIES
+        INSTALL_RPATH "@loader_path")
+    else()
+      set_target_properties(geos_c PROPERTIES INSTALL_RPATH "\$ORIGIN")
+    endif()
+  endif()
+
   if(NOT WIN32 OR MINGW)
     set_target_properties(geos_c PROPERTIES SOVERSION ${CAPI_VERSION_MAJOR})
   endif()
@@ -558,10 +653,3 @@ if(PROJECT_IS_TOP_LEVEL)
 
   unset(_is_multi_config_generator)
 endif()  # PROJECT_IS_TOP_LEVEL
-
-include(CheckIncludeFile)
-check_include_file(fenv.h HAVE_FENV_H)
-
-if(HAVE_FENV_H)
-    target_compile_definitions(geos_cxx_flags INTERFACE HAVE_FENV)
-endif()

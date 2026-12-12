@@ -76,16 +76,14 @@ OverlayNGRobust::Union(const Geometry* a)
     geounion::UnaryUnionOp op(*a);
     SRUnionStrategy unionSRFun;
     op.setUnionFunction(&unionSRFun);
-    return op.Union();
+    geos::util::ProgressFunction* progressFunction = nullptr;
+    return op.Union(progressFunction);
 }
 
 /*public static*/
 std::unique_ptr<Geometry>
 OverlayNGRobust::Overlay(const Geometry* geom0, const Geometry* geom1, int opCode)
 {
-    geos::util::ensureNoCurvedComponents(geom0);
-    geos::util::ensureNoCurvedComponents(geom1);
-
     std::unique_ptr<Geometry> result;
     std::runtime_error exOriginal("");
 
@@ -122,6 +120,10 @@ OverlayNGRobust::Overlay(const Geometry* geom0, const Geometry* geom1, int opCod
         return result;
     }
     catch (const std::runtime_error &ex) {
+        if (geom0->hasCurvedComponents() || geom1->hasCurvedComponents()) {
+            // Snapping strategies do not support curved geometries.
+            throw;
+        }
         /**
         * Capture original exception,
         * so it can be rethrown if the remaining strategies all fail.
@@ -131,6 +133,7 @@ OverlayNGRobust::Overlay(const Geometry* geom0, const Geometry* geom1, int opCod
         std::cerr << "Floating point overlay FAILURE: " << ex.what() << std::endl;
 #endif
     }
+
 
     /**
      * On failure retry using snapping noding with a "safe" tolerance.

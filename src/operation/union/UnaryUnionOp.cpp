@@ -34,8 +34,9 @@
 #include <geos/geom/GeometryFactory.h>
 #include <geos/geom/util/GeometryCombiner.h>
 #include <geos/algorithm/PointLocator.h>
+#include <geos/util.h>
 
-#include "geos/util.h"
+using geos::geom::util::GeometryExtracter;
 
 namespace geos {
 namespace operation { // geos::operation
@@ -62,9 +63,21 @@ UnaryUnionOp::unionWithNull(std::unique_ptr<geom::Geometry> g0,
     return ret;
 }
 
+void
+UnaryUnionOp::extract(const geom::Geometry& geom)
+{
+    if(! geomFact) {
+        geomFact = geom.getFactory();
+    }
+
+    GeometryExtracter::extract<geom::Surface>(geom, polygons);
+    GeometryExtracter::extract<geom::Curve>(geom, lines);
+    GeometryExtracter::extract<geom::Point>(geom, points);
+}
+
 /*public*/
 std::unique_ptr<geom::Geometry>
-UnaryUnionOp::Union()
+UnaryUnionOp::Union(geos::util::ProgressFunction* progressFunction)
 {
     typedef std::unique_ptr<geom::Geometry> GeomPtr;
 
@@ -95,7 +108,7 @@ UnaryUnionOp::Union()
 
     GeomPtr unionPolygons;
     if(!polygons.empty()) {
-        unionPolygons = CascadedPolygonUnion::Union(polygons.begin(), polygons.end(), unionFunction);
+        unionPolygons = CascadedPolygonUnion::Union(polygons.begin(), polygons.end(), unionFunction, progressFunction);
     }
 
     /*
@@ -120,6 +133,10 @@ UnaryUnionOp::Union()
 
     if(! ret.get()) {
         ret = geomFact->createGeometryCollection();
+    }
+
+    if (polygons.empty() && progressFunction) {
+        (*progressFunction)(1.0, "");
     }
 
     return ret;

@@ -16,6 +16,10 @@
 
 #include <geos/geom/Geometry.h>
 
+namespace geos::geom {
+    class LineString;
+}
+
 namespace geos {
 namespace geom {
 
@@ -52,6 +56,29 @@ public:
         return Dimension::L; // line
     }
 
+    virtual const CoordinateXY& getEndCoordinate() const = 0;
+
+    /// \brief
+    /// Return the end point of the Curve
+    /// or NULL if this is an EMPTY Curve.
+    virtual std::unique_ptr<Point> getEndPoint() const = 0;
+
+    /// \brief
+    /// Return the n'th point of the Curve
+    /// or NULL if this is an EMPTY Curve.
+    virtual std::unique_ptr<Point> getPointN(std::size_t n) const = 0;
+
+    virtual const CoordinateXY& getStartCoordinate() const = 0;
+
+    /// \brief
+    /// Return the start point of the Curve
+    /// or NULL if this is an EMPTY Curve.
+    virtual std::unique_ptr<Point> getStartPoint() const = 0;
+
+    std::unique_ptr<LineString> getLinearized(const algorithm::CurveToLineParams&) const;
+
+    std::unique_ptr<Curve> getCurved(const algorithm::LineToCurveParams&) const;
+
     /// Returns true if the first and last coordinate in the Curve are the same
     virtual bool isClosed() const = 0;
 
@@ -62,9 +89,14 @@ public:
 
     virtual const SimpleCurve* getCurveN(std::size_t) const = 0;
 
+    std::unique_ptr<Curve> clone() const;
+
+    std::unique_ptr<Curve> reverse() const;
+
 protected:
     Curve(const GeometryFactory& factory) : Geometry(&factory) {}
 
+    Curve* getCurvedImpl(const algorithm::LineToCurveParams&) const override = 0;
 };
 
 }

@@ -38,11 +38,20 @@ SimpleCurve::SimpleCurve(const SimpleCurve& other)
 {
 }
 
+SimpleCurve::SimpleCurve(const std::shared_ptr<const CoordinateSequence>& newCoords,
+                         bool isLinear,
+                         const GeometryFactory& factory)
+    : Curve(factory),
+      points(newCoords),
+      envelope(computeEnvelopeInternal(isLinear))
+{
+}
+
 SimpleCurve::SimpleCurve(std::unique_ptr<CoordinateSequence>&& newCoords,
                          bool isLinear,
                          const GeometryFactory& factory)
     : Curve(factory),
-      points(newCoords ? std::move(newCoords) : std::make_unique<CoordinateSequence>()),
+      points(newCoords ? std::move(newCoords) : std::make_shared<CoordinateSequence>()),
       envelope(computeEnvelopeInternal(isLinear))
 {
 }
@@ -73,18 +82,24 @@ void
 SimpleCurve::apply_rw(const CoordinateFilter* filter)
 {
     assert(points.get());
-    points->apply_rw(filter);
+    if (points.use_count() > 1) {
+        points = points->clone();
+    }
+    const_cast<CoordinateSequence*>(points.get())->apply_rw(filter);
 }
 
 void
 SimpleCurve::apply_rw(CoordinateSequenceFilter& filter)
 {
+    if (points.use_count() > 1) {
+        points = points->clone();
+    }
     std::size_t npts = points->size();
     if (!npts) {
         return;
     }
     for (std::size_t i = 0; i < npts; ++i) {
-        filter.filter_rw(*points, i);
+        filter.filter_rw(const_cast<CoordinateSequence&>(*points), i);
         if (filter.isDone()) {
             break;
         }
@@ -129,7 +144,7 @@ SimpleCurve::computeEnvelopeInternal(bool isLinear) const
     }
     else {
         Envelope e;
-        for (std::size_t i = 2; i < points->size(); i++) {
+        for (std::size_t i = 2; i < points->size(); i += 2) {
             algorithm::CircularArcs::expandEnvelope(e,
                                                     points->getAt<CoordinateXY>(i-2),
                                                     points->getAt<CoordinateXY>(i-1),
@@ -218,10 +233,26 @@ SimpleCurve::getCoordinatesRO() const
     return points.get();
 }
 
+const std::shared_ptr<const CoordinateSequence>&
+SimpleCurve::getSharedCoordinates() const
+{
+    assert(nullptr != points.get());
+    return points;
+}
+
 const SimpleCurve*
 SimpleCurve::getCurveN(std::size_t) const
 {
     return this;
+}
+
+const CoordinateXY&
+SimpleCurve::getEndCoordinate() const
+{
+    if (isEmpty()) {
+        return CoordinateXY::getNull();
+    }
+    return points->back<CoordinateXY>();
 }
 
 std::unique_ptr<Point>
@@ -236,7 +267,7 @@ SimpleCurve::getEndPoint() const
 std::size_t
 SimpleCurve::getNumCurves() const
 {
-    return 1;
+    return isEmpty() ? 0 : 1;
 }
 
 std::size_t
@@ -255,6 +286,15 @@ SimpleCurve::getPointN(std::size_t n) const
     return points->applyAt(n, [this](const auto& c) {
         return getFactory()->createPoint(c);
     });
+}
+
+const CoordinateXY&
+SimpleCurve::getStartCoordinate() const
+{
+    if (isEmpty()) {
+        return CoordinateXY::getNull();
+    }
+    return points->front<CoordinateXY>();
 }
 
 std::unique_ptr<Point>
@@ -308,66 +348,16 @@ SimpleCurve::isEmpty() const
     return points->isEmpty();
 }
 
-/*public*/
-void
-SimpleCurve::normalize()
+std::unique_ptr<SimpleCurve>
+SimpleCurve::clone() const
 {
-    util::ensureNoCurvedComponents(*this);
-
-    if (isEmpty()) return;
-    assert(points.get());
-    if (isClosed()) {
-        normalizeClosed();
-        return;
-    }
-    std::size_t npts = points->getSize();
-    std::size_t n = npts / 2;
-    for (std::size_t i = 0; i < n; i++) {
-        std::size_t j = npts - 1 - i;
-        if (!(points->getAt<CoordinateXY>(i) == points->getAt<CoordinateXY>(j))) {
-            if (points->getAt<CoordinateXY>(i).compareTo(points->getAt<CoordinateXY>(j)) > 0) {
-                points->reverse();
-            }
-            return;
-        }
-    }
+    return std::unique_ptr<SimpleCurve>(static_cast<SimpleCurve*>(cloneImpl()));
 }
 
-/*private*/
-void
-SimpleCurve::normalizeClosed()
+std::unique_ptr<SimpleCurve>
+SimpleCurve::reverse() const
 {
-    if (isEmpty()) {
-        return;
-    }
-
-    const auto& ringCoords = getCoordinatesRO();
-
-    auto coords = detail::make_unique<CoordinateSequence>(0u, ringCoords->hasZ(), ringCoords->hasM());
-    coords->reserve(ringCoords->size());
-    // exclude last point (repeated)
-    coords->add(*ringCoords, 0, ringCoords->size() - 2);
-
-    const CoordinateXY* minCoordinate = coords->minCoordinate();
-
-    CoordinateSequence::scroll(coords.get(), minCoordinate);
-    coords->closeRing(true);
-
-    if (coords->size() >= 4 && algorithm::Orientation::isCCW(coords.get())) {
-        coords->reverse();
-    }
-
-    points = std::move(coords);
-}
-
-std::unique_ptr<CoordinateSequence>
-SimpleCurve::releaseCoordinates()
-{
-    auto newPts = std::make_unique<CoordinateSequence>(0u, points->hasZ(), points->hasM());
-    auto ret = std::move(points);
-    points = std::move(newPts);
-    geometryChanged();
-    return ret;
+    return std::unique_ptr<SimpleCurve>(static_cast<SimpleCurve*>(reverseImpl()));
 }
 
 } // namespace geos::geom

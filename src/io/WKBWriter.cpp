@@ -42,6 +42,10 @@
 
 #undef DEBUG_WKB_WRITER
 
+#if DEBUG_WKB_READER
+#include <iostream>
+#endif
+
 
 using namespace geos::geom;
 
@@ -182,9 +186,14 @@ WKBWriter::writeCompoundCurve(const CompoundCurve& g)
     auto orig_includeSRID = includeSRID;
     includeSRID = false;
 
-    for (std::size_t i = 0; i < g.getNumCurves(); i++) {
-        const SimpleCurve& section = *g.getCurveN(i);
-        writeSimpleCurve(section);
+    try {
+        for (std::size_t i = 0; i < g.getNumCurves(); i++) {
+            const SimpleCurve& section = *g.getCurveN(i);
+            writeSimpleCurve(section);
+        }
+    } catch (...) {
+        includeSRID = orig_includeSRID;
+        throw;
     }
 
     includeSRID = orig_includeSRID;
@@ -269,12 +278,19 @@ WKBWriter::writeGeometryCollection(const GeometryCollection& g)
     includeSRID = false;
 
     assert(outStream);
-    for(std::size_t i = 0; i < ngeoms; i++) {
-        const Geometry* elem = g.getGeometryN(i);
-        assert(elem);
 
-        write(*elem, *outStream);
+    try {
+        for(std::size_t i = 0; i < ngeoms; i++) {
+            const Geometry* elem = g.getGeometryN(i);
+            assert(elem);
+
+            write(*elem, *outStream);
+        }
+    } catch (...) {
+        includeSRID = orig_includeSRID;
+        throw;
     }
+
     includeSRID = orig_includeSRID;
 }
 
@@ -380,7 +396,7 @@ void
 WKBWriter::writeCoordinate(const CoordinateSequence& cs, std::size_t idx)
 {
 #if DEBUG_WKB_WRITER
-    std::size_t << "writeCoordinate: X:" << cs.getX(idx) << " Y:" << cs.getY(idx) << std::endl;
+    std::cout << "writeCoordinate: X:" << cs.getX(idx) << " Y:" << cs.getY(idx) << std::endl;
 #endif
     assert(outStream);
 
@@ -442,4 +458,3 @@ WKBWriter::getWkbType(const Geometry& g) {
 
 } // namespace geos.io
 } // namespace geos
-

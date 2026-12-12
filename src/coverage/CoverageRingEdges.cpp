@@ -72,7 +72,7 @@ CoverageRingEdges::build()
     std::map<LineSegment, CoverageEdge*> uniqueEdgeMap;
     for (const Geometry* geom : m_coverage) {
         for (std::size_t ipoly = 0; ipoly < geom->getNumGeometries(); ipoly++) {
-            util::ensureNoCurvedComponents(geom->getGeometryN(ipoly));
+            util::ensureNoCurvedTypes(geom->getGeometryN(ipoly));
 
             const Polygon* poly = static_cast<const Polygon*>(geom->getGeometryN(ipoly));
 
@@ -140,7 +140,8 @@ CoverageRingEdges::extractRingEdges(
     std::unique_ptr<CoordinateSequence> pts
         = RepeatedPointRemover::removeRepeatedPoints( ring->getCoordinatesRO() );
     std::vector<CoverageEdge*> ringEdges;
-    //-- if compacted ring is too short, don't process it
+    // if compacted ring is too short, don't process it,
+    // just return empty vector
     if (pts->getSize() < 3)
       return ringEdges;
 
@@ -368,12 +369,13 @@ CoverageRingEdges::buildRing(const LinearRing* ring) const
     }
 
     // CoordinateList ptsList = new CoordinateList();
-    std::unique_ptr<CoordinateSequence> pts(new CoordinateSequence());
+    // Create CoordinateSequence with the same dimensions as the original ring
+    std::unique_ptr<CoordinateSequence> pts(new CoordinateSequence(0, ring->hasZ(), ring->hasM()));
     Coordinate nullPt = Coordinate::getNull();
     for (std::size_t i = 0; i < ringEdges->size(); i++) {
         Coordinate& lastPt = pts->isEmpty() ? nullPt : pts->back();
         bool dir = isEdgeDirForward(*ringEdges, i, lastPt);
-        const CoordinateSequence* ringCs = ringEdges->at(i)->getCoordinates();
+        const auto& ringCs = ringEdges->at(i)->getCoordinates();
         pts->add(*ringCs, false, dir);
     }
     return ring->getFactory()->createLinearRing(std::move(pts));

@@ -32,8 +32,7 @@ jobs:
         uname -a
         sudo -E apt-get -yq --no-install-suggests --no-install-recommends install make doxygen
 
-    - name: 'Check Out'
-      uses: actions/checkout@v4
+    - uses: actions/checkout@v7.0.1
 
     - name: Get tag
       id: tag
@@ -61,14 +60,13 @@ jobs:
         pwd
         set -e
         mkdir _build && cd _build
-        cmake -DBUILD_DOCUMENTATION=YES ..
-        cmake --version
-        cmake --build . --target distcheck
+        cmake --log-level VERBOSE -D BUILD_DOCUMENTATION=YES ..
+        cmake --build . --target distcheck -j $(nproc)
 
     - name: Create Release
       if: ${{ steps.tag.outputs.tag == steps.version.outputs.geosversion }}
       id: create_release
-      uses: softprops/action-gh-release@v1
+      uses: softprops/action-gh-release@v3
       with:
         body_path: ${{ steps.notes.outputs.geosnotes }}
         name: Release ${{ steps.version.outputs.geosversion }}

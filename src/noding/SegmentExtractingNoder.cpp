@@ -29,10 +29,9 @@ namespace noding {  // geos.noding
 /* public */
 void
 SegmentExtractingNoder::computeNodes(
-    std::vector<SegmentString*>* segStrings)
+    const std::vector<SegmentString*>& segStrings)
 {
-    segList = new std::vector<SegmentString*>;
-    extractSegments(*segStrings, *segList);
+    extractSegments(segStrings, segList);
 }
 
 
@@ -40,7 +39,7 @@ SegmentExtractingNoder::computeNodes(
 void
 SegmentExtractingNoder::extractSegments(
     const std::vector<SegmentString*>& inputSegs,
-    std::vector<SegmentString*>& outputSegs)
+    std::vector<std::unique_ptr<SegmentString>>& outputSegs)
 {
     for (SegmentString* ss : inputSegs) {
         extractSegments(ss, outputSegs);
@@ -53,28 +52,28 @@ SegmentExtractingNoder::extractSegments(
 void
 SegmentExtractingNoder::extractSegments(
         const SegmentString* ss,
-        std::vector<SegmentString*>& outputSegs)
+        std::vector<std::unique_ptr<SegmentString>>& outputSegs)
 {
-    const CoordinateSequence* ss_seq = ss->getCoordinates();
+    const auto& ss_seq = ss->getCoordinates();
 
     const NodedSegmentString* nss = dynamic_cast<const NodedSegmentString*>(ss);
     bool constructZ = nss ? nss->getNodeList().getConstructZ() : ss_seq->hasZ();
     bool constructM = nss ? nss->getNodeList().getConstructM() : ss_seq->hasM();
 
     for (std::size_t i = 0; i < ss_seq->getSize() - 1; i++) {
-        auto cs = detail::make_unique<CoordinateSequence>(0, constructZ, constructM);
+        auto cs = std::make_shared<CoordinateSequence>(0, constructZ, constructM);
         cs->reserve(2);
         cs->add(*ss_seq, i, i + 1);
-        std::unique_ptr<SegmentString> seg(new NodedSegmentString(cs.release(), constructZ, constructM, ss->getData()));
-        outputSegs.push_back(seg.release());
+        std::unique_ptr<SegmentString> seg(new NodedSegmentString(cs, constructZ, constructM, ss->getData()));
+        outputSegs.push_back(std::move(seg));
     }
 }
 
 
-std::vector<SegmentString*>*
-SegmentExtractingNoder::getNodedSubstrings() const
+std::vector<std::unique_ptr<SegmentString>>
+SegmentExtractingNoder::getNodedSubstrings()
 {
-    return segList;
+    return std::move(segList);
 }
 
 

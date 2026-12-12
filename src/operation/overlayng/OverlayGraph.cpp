@@ -15,8 +15,10 @@
 #include <geos/operation/overlayng/OverlayGraph.h>
 
 #include <geos/operation/overlayng/Edge.h>
+#include <geos/operation/overlayng/OverlayUtil.h>
 #include <geos/geom/Coordinate.h>
 #include <geos/geom/CoordinateSequence.h>
+#include <geos/geom/CircularArc.h>
 
 #ifndef GEOS_DEBUG
 #define GEOS_DEBUG 0
@@ -83,8 +85,8 @@ OverlayEdge*
 OverlayGraph::addEdge(Edge* edge)
 {
     // CoordinateSequence* pts = = edge->getCoordinates().release();
-    CoordinateSequence* pts = edge->releaseCoordinates();
-    OverlayEdge* e = createEdgePair(pts, createOverlayLabel(edge));
+    std::shared_ptr<const CoordinateSequence> pts = edge->releaseCoordinates();
+    OverlayEdge* e = createEdgePair(pts, createOverlayLabel(edge), edge->isCurved());
 #if GEOS_DEBUG
     std::cerr << "added edge: " << *e << std::endl;
 #endif
@@ -95,33 +97,30 @@ OverlayGraph::addEdge(Edge* edge)
 
 /*private*/
 OverlayEdge*
-OverlayGraph::createEdgePair(const CoordinateSequence *pts, OverlayLabel *lbl)
+OverlayGraph::createEdgePair(const std::shared_ptr<const CoordinateSequence>& pts, OverlayLabel *lbl, bool isCurved)
 {
-    csQue.emplace_back(const_cast<CoordinateSequence *>(pts));
-    OverlayEdge* e0 = createOverlayEdge(pts, lbl, true);
-    OverlayEdge* e1 = createOverlayEdge(pts, lbl, false);
+    OverlayEdge* e0 = createOverlayEdge(pts, lbl, true, isCurved);
+    OverlayEdge* e1 = createOverlayEdge(pts, lbl, false, isCurved);
     e0->link(e1);
     return e0;
 }
 
 /*private*/
 OverlayEdge*
-OverlayGraph::createOverlayEdge(const CoordinateSequence* pts, OverlayLabel* lbl, bool direction)
+OverlayGraph::createOverlayEdge(const std::shared_ptr<const CoordinateSequence>& pts, OverlayLabel* lbl, bool direction, bool isCurved)
 {
+    assert(pts->size() >= 2);
+
     CoordinateXYZM origin;
-    CoordinateXYZM dirPt;
+    const CoordinateXY dirPt = OverlayUtil::getDirectionPoint(*pts, direction, isCurved);
 
     if (direction) {
         pts->getAt(0, origin);
-        pts->getAt(1, dirPt);
     }
     else {
-        assert(pts->size() > 0);
-        std::size_t ilast = pts->size() - 1;
-        pts->getAt(ilast, origin);
-        pts->getAt(ilast-1, dirPt);
+        pts->getAt(pts->size() - 1, origin);
     }
-    ovEdgeQue.emplace_back(origin, dirPt, direction, lbl, pts);
+    ovEdgeQue.emplace_back(origin, dirPt, direction, lbl, pts, isCurved);
     OverlayEdge& ove = ovEdgeQue.back();
     return &ove;
 }

@@ -30,31 +30,20 @@ using namespace geos::geom;
 namespace geos {
 namespace geomgraph { // geos.geomgraph
 
-std::vector<SegmentString*>&
+const std::vector<std::unique_ptr<SegmentString>>&
 EdgeNodingValidator::toSegmentStrings(std::vector<Edge*>& edges)
 {
     // convert Edges to SegmentStrings
     for(std::size_t i = 0, n = edges.size(); i < n; ++i) {
         Edge* e = edges[i];
         auto cs = e->getCoordinates()->clone();
-        segStr.push_back(new BasicSegmentString(cs.get(), e));
-        newCoordSeq.push_back(cs.release());
+        segStr.push_back(std::make_unique<BasicSegmentString>(std::move(cs), e));
     }
     return segStr;
 }
 
 EdgeNodingValidator::~EdgeNodingValidator()
 {
-    for(SegmentString::NonConstVect::iterator
-            i = segStr.begin(), e = segStr.end();
-            i != e;
-            ++i) {
-        delete *i;
-    }
-
-    for(std::size_t i = 0, n = newCoordSeq.size(); i < n; ++i) {
-        delete newCoordSeq[i];
-    }
 }
 
 } // namespace geos.geomgraph

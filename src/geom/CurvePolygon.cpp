@@ -13,9 +13,14 @@
  **********************************************************************/
 
 #include <geos/algorithm/Area.h>
+#include <geos/algorithm/CurveToLineParams.h>
 #include <geos/geom/Curve.h>
 #include <geos/geom/CurvePolygon.h>
 #include <geos/geom/CoordinateSequence.h>
+#include <geos/geom/GeometryFactory.h>
+#include <geos/geom/LineString.h>
+#include <geos/geom/MultiCurve.h>
+#include <geos/geom/SimpleCurve.h>
 #include <geos/util/UnsupportedOperationException.h>
 
 namespace geos {
@@ -43,14 +48,50 @@ namespace geom {
         return GEOS_CURVEPOLYGON;
     }
 
+    static std::unique_ptr<Geometry>
+    getRingForBoundary(const Geometry* ring)
+    {
+        // Convert LinearRing -> LineString
+        if (ring->getGeometryTypeId() == GEOS_LINEARRING) {
+            return ring->getFactory()->createLineString(*static_cast<const LineString*>(ring));
+        }
+        return ring->clone();
+    }
+
     std::unique_ptr<Geometry>
     CurvePolygon::getBoundary() const {
-        throw util::UnsupportedOperationException();
+
+        const GeometryFactory* gf = getFactory();
+
+        if(isEmpty()) {
+            return gf->createMultiCurve();
+        }
+
+        if(holes.empty()) {
+            return getRingForBoundary(shell.get());
+        }
+
+        std::vector<std::unique_ptr<Geometry>> rings(holes.size() + 1);
+
+        rings[0] = getRingForBoundary(shell.get());
+        for(std::size_t i = 0; i < holes.size(); ++i) {
+            rings[i + 1] = getRingForBoundary(holes[i].get());
+        }
+
+        return getFactory()->createMultiCurve(std::move(rings));
     }
 
     void
-    CurvePolygon::normalize() {
-        throw util::UnsupportedOperationException();
+    CurvePolygon::normalize()
+    {
+        shell->normalize();
+        for(auto& lr : holes) {
+            lr->normalize();
+            lr = lr->reverse();
+        }
+        std::sort(holes.begin(), holes.end(), [](const auto& a, const auto& b) {
+            return a->compareTo(b.get()) > 0;
+        });
     }
 
     double CurvePolygon::getArea() const {
@@ -59,6 +100,28 @@ namespace geom {
             sum -= algorithm::Area::ofClosedCurve(*hole);
         }
         return sum;
+    }
+
+    std::unique_ptr<Polygon>
+    CurvePolygon::getLinearized(const algorithm::CurveToLineParams& params) const {
+        return std::unique_ptr<Polygon>(getLinearizedImpl(params));
+    }
+
+    Polygon*
+    CurvePolygon::getLinearizedImpl(const algorithm::CurveToLineParams& params) const {
+        const auto& gfact = *getFactory();
+
+        auto linShell = gfact.createLinearRing(shell->getLinearized(params)->getSharedCoordinates());
+
+        if (holes.empty()) {
+            return getFactory()->createPolygon(std::move(linShell)).release();
+        }
+
+        std::vector<std::unique_ptr<LinearRing>> linHoles(holes.size());
+        for (size_t i = 0; i < holes.size(); i++) {
+            linHoles[i] = gfact.createLinearRing(holes[i]->getLinearized(params)->getSharedCoordinates());
+        }
+        return getFactory()->createPolygon(std::move(linShell), std::move(linHoles)).release();
     }
 
     bool CurvePolygon::hasCurvedComponents() const {
@@ -73,7 +136,7 @@ namespace geom {
         return false;
     }
 
-    Geometry*
+    CurvePolygon*
     CurvePolygon::cloneImpl() const {
         return new CurvePolygon(*this);
     }

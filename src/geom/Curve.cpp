@@ -16,6 +16,8 @@
 
 #include <geos/geom/Curve.h>
 #include <geos/geom/GeometryFilter.h>
+#include <geos/geom/LineString.h>
+#include <geos/util.h>
 
 namespace geos {
 namespace geom {
@@ -48,10 +50,33 @@ Curve::apply_rw(GeometryFilter* filter)
     filter->filter_rw(this);
 }
 
+std::unique_ptr<Curve>
+Curve::clone() const
+{
+    return std::unique_ptr<Curve>(static_cast<Curve*>(Geometry::clone().release()));
+}
+
 bool
 Curve::isRing() const
 {
     return isClosed() && isSimple();
+}
+
+std::unique_ptr<Curve>
+Curve::reverse() const {
+    return std::unique_ptr<Curve>(static_cast<Curve*>(Geometry::reverse().release()));
+}
+
+std::unique_ptr<LineString>
+Curve::getLinearized(const algorithm::CurveToLineParams& params) const
+{
+    return std::unique_ptr<LineString>(detail::down_cast<LineString*>(getLinearizedImpl(params)));
+}
+
+std::unique_ptr<Curve>
+Curve::getCurved(const algorithm::LineToCurveParams& params) const
+{
+    return std::unique_ptr<Curve>(getCurvedImpl(params));
 }
 
 

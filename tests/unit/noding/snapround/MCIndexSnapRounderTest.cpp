@@ -69,7 +69,7 @@ struct test_mcidxsnprndr_data {
     getSegmentStrings(const Geometry& g, SegStrVct& vct)
     {
         CoordSeqPtr s(g.getCoordinates());
-        vct.push_back(new NodedSegmentString(s.release(), g.hasZ(), g.hasM(), nullptr));
+        vct.push_back(new NodedSegmentString(std::move(s), g.hasZ(), g.hasM(), nullptr));
     }
 
     GeomPtr
@@ -136,12 +136,11 @@ void object::test<1>
     MCIndexSnapRounder noder(pm);
 
     ensure_equals(nodable.size(), 1u);
-    noder.computeNodes(&nodable);
-    std::unique_ptr<SegStrVct> noded(noder.getNodedSubstrings());
+    noder.computeNodes(nodable);
+    auto noded = noder.getNodedSubstrings();
 
-    ensure_equals("1e-5", noded->size(), 178u);
+    ensure_equals("1e-5", noded.size(), 178u);
 
-    freeSegmentStrings(*noded);
     freeSegmentStrings(nodable);
 }
 

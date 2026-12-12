@@ -3,6 +3,7 @@
 #include <tut/tut.hpp>
 // geos
 #include <geos_c.h>
+#include <geos/constants.h>
 
 #include "capi_test_utils.h"
 
@@ -100,15 +101,82 @@ void object::test<5>
     geom1_ = GEOSGeomFromWKT("LINESTRING (0 0, 1 1, 1 1, 2 2)");
     geom2_ = GEOSGeomFromWKT("POINT (0 1)");
 
+#ifdef HAVE_FENV
     std::feclearexcept(FE_ALL_EXCEPT);
+#endif
     double dist = GEOSProject(geom1_, geom2_);
+#ifdef FE_INVALID
     ensure("FE_INVALID raised", !std::fetestexcept(FE_INVALID));
+#endif
     ensure_equals("GEOSProject", dist, 0.7071, 0.0001);
 
+#ifdef HAVE_FENV
     std::feclearexcept(FE_ALL_EXCEPT);
+#endif
     double dist_norm = GEOSProjectNormalized(geom1_, geom2_);
+#ifdef FE_INVALID
     ensure("FE_INVALID raised", !std::fetestexcept(FE_INVALID));
+#endif
     ensure_equals("GEOSProjectNormalized", dist_norm, 0.25);
+}
+
+template<>
+template<>
+void object::test<6>
+()
+{
+    set_test_name("CircularString input");
+    useContext();
+
+    geom1_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
+    geom2_ = fromWKT("POINT (1 1.1)");
+
+    ensure_equals(GEOSProject_r(ctxt_, geom1_, geom2_), -1.0);
+    ensure_equals(GEOSProjectNormalized_r(ctxt_, geom1_, geom2_), -1.0);
+
+    useCurveConversion();
+
+    double dist = GEOSProject_r(ctxt_, geom1_, geom2_);
+    ensure_equals("GEOSProject result does not match", dist, geos::MATH_PI/2, 1e-2);
+
+    double dist_norm = GEOSProjectNormalized_r(ctxt_, geom1_, geom2_);
+    ensure_equals("GEOSProjectNormalized result does not match", dist_norm, 0.5, 1e-3);
+}
+
+// Empty point as second argument returns -1.0 instead of crashing
+// https://github.com/libgeos/geos/issues/1534
+template<>
+template<>
+void object::test<7>
+()
+{
+    geom1_ = GEOSGeomFromWKT("LINESTRING (0 0, 0 2)");
+    geom2_ = GEOSGeomFromWKT("POINT EMPTY");
+
+    ensure_equals(GEOSProject(geom1_, geom2_), -1.0);
+    ensure_equals(GEOSProjectNormalized(geom1_, geom2_), -1.0);
+}
+
+// Invalid second argument reports IllegalArgumentException
+// https://github.com/libgeos/geos/issues/1534
+template<>
+template<>
+void object::test<8>
+()
+{
+    useContext();
+
+    geom1_ = fromWKT("LINESTRING (0 0, 0 2)");
+    geom2_ = fromWKT("LINESTRING (0 0, 0 2)");
+
+    std::string errorMsg;
+    GEOSContext_setErrorMessageHandler_r(ctxt_, [](const char* message, void* userdata) {
+        static_cast<std::string*>(userdata)->append(message);
+    }, &errorMsg);
+
+    ensure_equals(GEOSProject_r(ctxt_, geom1_, geom2_), -1.0);
+    ensure("error message contains IllegalArgumentException",
+           errorMsg.find("IllegalArgumentException") != std::string::npos);
 }
 
 } // namespace tut

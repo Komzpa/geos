@@ -92,9 +92,19 @@ public:
 
     double getLength() const override;
 
+    std::unique_ptr<Curve> getCurved(const algorithm::LineToCurveParams&) const;
+
     bool isCurved() const override {
         return false;
     }
+
+    /** \brief
+     * Normalizes a LineString.
+     *
+     * A normalized LineString has the first point which is not equal to
+     * its reflected point less than the reflected point.
+     */
+    void normalize() override;
 
     /**
      * Creates a LineString whose coordinates are in the reverse
@@ -114,6 +124,13 @@ protected:
     LineString(CoordinateSequence::Ptr && pts,
                const GeometryFactory& newFactory);
 
+    LineString(const std::shared_ptr<const CoordinateSequence> & pts,
+               const GeometryFactory& newFactory);
+
+    LineString* getLinearizedImpl(const algorithm::CurveToLineParams&) const override { return cloneImpl(); }
+
+    Curve* getCurvedImpl(const algorithm::LineToCurveParams&) const override;
+
     LineString* cloneImpl() const override { return new LineString(*this); }
 
     LineString* reverseImpl() const override;
@@ -130,6 +147,8 @@ protected:
     }
 
 private:
+
+    void normalizeClosed();
 
     void validateConstruction();
 };

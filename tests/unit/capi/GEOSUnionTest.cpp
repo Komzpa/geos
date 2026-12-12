@@ -1,6 +1,7 @@
 #include <tut/tut.hpp>
 // geos
 #include <geos_c.h>
+#include <geos/constants.h>
 
 #include "capi_test_utils.h"
 
@@ -66,15 +67,36 @@ template<>
 template<>
 void object::test<3>()
 {
+    set_test_name("curved inputs");
+
     geom1_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
     geom2_ = fromWKT("LINESTRING (1 0, 2 1)");
 
-    ensure(geom1_);
-    ensure(geom2_);
-
     result_ = GEOSUnion(geom1_, geom2_);
-    ensure("curved geometry not supported", result_ == nullptr);
+    ensure(result_);
+
+    expected_ = fromWKT("MULTICURVE (CIRCULARSTRING (1.7071067812 0.7071067812, 1.9238795325 0.3826834324, 2 0), CIRCULARSTRING (0 0, 0.6173165676 0.9238795325, 1.7071067812 0.7071067812), (1.7071067812 0.7071067812, 2 1), (1 0, 1.7071067812 0.7071067812))");
+    ensure_geometry_equals(result_, expected_, 1e-8);
 }
+
+template<>
+template<>
+void object::test<10>()
+{
+    set_test_name("curved input is not linearized when CurveToLineParams registered with a context");
+    useContext();
+
+    geom1_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
+    geom2_ = fromWKT("POINT (2 0)");
+
+    GEOSCurveToLineParams_setMaxStepDegrees_r(ctxt_, curveToLineParams_, 45);
+    GEOSContext_setCurveToLineParams_r(ctxt_, curveToLineParams_);
+
+    result_ = GEOSUnion_r(ctxt_, geom1_, geom2_);
+
+    ensure_geometry_equals(result_, geom1_, 1e-8);
+}
+
 
 } // namespace tut
 

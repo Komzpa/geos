@@ -79,8 +79,8 @@ DiscreteHausdorffDistance::distance(const geom::Geometry& g0,
     return dist.distance();
 }
 
-/* public */
 
+/* public */
 void DiscreteHausdorffDistance::setDensifyFraction(double dFrac)
 {
     // !(dFrac > 0) written that way to catch NaN
@@ -103,8 +103,8 @@ DiscreteHausdorffDistance::computeOrientedDistance(
     const geom::Geometry& geom,
     PointPairDistance& p_ptDist)
 {
-    util::ensureNoCurvedComponents(discreteGeom);
-    util::ensureNoCurvedComponents(geom);
+    util::ensureNoCurvedTypes(discreteGeom);
+    util::ensureNoCurvedTypes(geom);
 
     // can't calculate distance with empty
     if (discreteGeom.isEmpty() || geom.isEmpty()) return;

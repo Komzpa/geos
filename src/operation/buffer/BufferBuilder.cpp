@@ -177,7 +177,7 @@ BufferBuilder::bufferLineSingleSided(const Geometry* g, double distance,
 
     // Then, get the raw (i.e. unnoded) single sided offset curve.
     OffsetCurveBuilder curveBuilder(precisionModel, modParams);
-    std::vector< CoordinateSequence* > lineList;
+    std::vector<std::unique_ptr<CoordinateSequence>> lineList;
 
     {
         std::unique_ptr< CoordinateSequence > coords(g->getCoordinates());
@@ -188,11 +188,11 @@ BufferBuilder::bufferLineSingleSided(const Geometry* g, double distance,
 
     // Create a SegmentString from these coordinates.
     SegmentString::NonConstVect curveList;
-    for(unsigned int i = 0; i < lineList.size(); ++i) {
-        CoordinateSequence* seq = lineList[i];
-
+    for(auto& seq : lineList) {
+        const bool hasZ = seq->hasZ();
+        const bool hasM = seq->hasM();
         // SegmentString takes ownership of CoordinateSequence
-        SegmentString* ss = new NodedSegmentString(seq, seq->hasZ(), seq->hasM(), nullptr);
+        SegmentString* ss = new NodedSegmentString(std::move(seq), hasZ, hasM, nullptr);
         curveList.push_back(ss);
     }
     lineList.clear();
@@ -200,23 +200,19 @@ BufferBuilder::bufferLineSingleSided(const Geometry* g, double distance,
 
     // Node these SegmentStrings.
     Noder* noder = getNoder(precisionModel);
-    noder->computeNodes(&curveList);
+    noder->computeNodes(curveList);
 
-    SegmentString::NonConstVect* nodedEdges = noder->getNodedSubstrings();
+    auto nodedEdges = noder->getNodedSubstrings();
 
     // Create a geometry out of the noded substrings.
     std::vector<std::unique_ptr<Geometry>> singleSidedNodedEdges;
-    singleSidedNodedEdges.reserve(nodedEdges->size());
-    for(std::size_t i = 0, n = nodedEdges->size(); i < n; ++i) {
-        SegmentString* ss = (*nodedEdges)[i];
-
+    singleSidedNodedEdges.reserve(nodedEdges.size());
+    for(auto& ss : nodedEdges) {
         auto tmp = geomFact->createLineString(ss->getCoordinates()->clone());
-        delete ss;
+        ss.reset();
 
         singleSidedNodedEdges.push_back(std::move(tmp));
     }
-
-    delete nodedEdges;
 
     for(std::size_t i = 0, n = curveList.size(); i < n; ++i) {
         delete curveList[i];
@@ -363,6 +359,25 @@ BufferBuilder::bufferLineSingleSided(const Geometry* g, double distance,
     }
 }
 
+static void
+keepLargestArea(std::vector<std::unique_ptr<Geometry>> & polyList) {
+    size_t maxAreaGeom = 0;
+    double maxArea = polyList[0]->getArea();
+
+    for (size_t i = 1; i < polyList.size(); i++) {
+        if (polyList[i]->getArea() > maxArea) {
+            maxArea = polyList[i]->getArea();
+            maxAreaGeom = i;
+        }
+    }
+
+    if (maxAreaGeom > 0) {
+        polyList[0] = std::move(polyList[maxAreaGeom]);
+    }
+
+    polyList.resize(1);
+}
+
 /*public*/
 std::unique_ptr<Geometry>
 BufferBuilder::buffer(const Geometry* g, double distance)
@@ -485,9 +500,18 @@ BufferBuilder::buffer(const Geometry* g, double distance)
             return createEmptyResultGeometry();
         }
 
+        //  Heuristic to remove artifacts caused by topology robustness problems
+        //  or buffer curve generation anomalies.
+        //  Uses fact that for distance > 0 single-element inputs must create single element buffers.
+        //  This does not hold if distance <= 0;
+        //  distance = 0 can create multipolygon results due to topology collapse,
+        //  and distance < 0 may erode polygons so they are disconnected.
+        if (distance > 0 && g->getNumGeometries() == 1 && resultPolyList.size() > 1) {
+            keepLargestArea(resultPolyList);
+        }
+
         // resultPolyList ownership transferred here
         resultGeom = geomFact->buildGeometry(std::move(resultPolyList));
-
     }
     catch(const util::GEOSException& /* exc */) {
 
@@ -626,10 +650,9 @@ BufferBuilder::computeNodedEdges(SegmentString::NonConstVect& bufferSegStrList,
               ) << std::endl;
 #endif
 
-    noder->computeNodes(&bufferSegStrList);
+    noder->computeNodes(bufferSegStrList);
 
-    SegmentString::NonConstVect* nodedSegStrings = \
-            noder->getNodedSubstrings();
+    auto nodedSegStrings = noder->getNodedSubstrings();
 
 #if JTS_DEBUG
     std::cerr << "after noding: "
@@ -640,15 +663,11 @@ BufferBuilder::computeNodedEdges(SegmentString::NonConstVect& bufferSegStrList,
 #endif
 
 
-    for(SegmentString::NonConstVect::iterator
-            i = nodedSegStrings->begin(), e = nodedSegStrings->end();
-            i != e;
-            ++i) {
-        SegmentString* segStr = *i;
+    for(auto& segStr : nodedSegStrings) {
         const Label* oldLabel = static_cast<const Label*>(segStr->getData());
 
-        auto cs = operation::valid::RepeatedPointRemover::removeRepeatedPoints(segStr->getCoordinates());
-        delete segStr;
+        auto cs = operation::valid::RepeatedPointRemover::removeRepeatedPoints(segStr->getCoordinates().get());
+        segStr.reset();
         if(cs->size() < 2) {
             // don't insert collapsed edges
             // we need to take care of the memory here as cs is a new sequence
@@ -661,8 +680,6 @@ BufferBuilder::computeNodedEdges(SegmentString::NonConstVect& bufferSegStrList,
         // will take care of the Edge ownership
         insertUniqueEdge(edge);
     }
-
-    delete nodedSegStrings;
 
     if(noder != workingNoder) {
         delete noder;

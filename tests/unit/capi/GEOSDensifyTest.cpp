@@ -163,12 +163,21 @@ template<>
 template<>
 void object::test<10>()
 {
+    set_test_name("curved inputs");
+    useContext();
+
     input_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
     ensure(input_);
 
-    result_ = GEOSDensify(input_, 0.1);
+    result_ = GEOSDensify_r(ctxt_, input_, 0.1);
     ensure("curved geometries not supported", result_ == nullptr);
+
+    useCurveConversion();
+    result_ = GEOSDensify_r(ctxt_, input_, 0.1);
+    ensure(result_);
+    ensure_equals(GEOSGeomTypeId_r(ctxt_, result_), GEOS_LINESTRING);
 }
+
 // Densify a LINESTRING Z, check that Z gets interpolated
 template <>
 template <>
@@ -203,6 +212,35 @@ void object::test<13>()
         "POLYGON Z ((0 0 0, 5 0 1, 10 0 2, 10 5 6, 10 10 10, 5 10 6, 0 10 2, 0 5 1, 0 0 0), (1 1 0, 1 4 0, 1 7 0, 4 7 0, 7 7 0, 7 4 0, 7 1 0, 4 1 0, 1 1 0))",
         5.0
     );
+}
+
+template <>
+template <>
+void object::test<14>()
+{
+    set_test_name("M values are interpolated");
+
+    testDensify(
+        "LINESTRING M (0 0 0, 0 6 2)",
+        "LINESTRING M (0 0 0, 0 3 1, 0 6 2)",
+        3.0
+    );
+}
+
+template<>
+template<>
+void object::test<15>()
+{
+    set_test_name("MultiPolygon with rings collapsed to lines gives a GeometryCollection");
+
+    input_ = fromWKT("MULTIPOLYGON (((0 0, 1 1, 0 0)), ((10 10, 11 11, 10 10), (0 0, 30 0, 30 30, 0 30, 0 0)))");
+
+    result_ = GEOSDensify(input_, 100);
+    ensure(result_);
+
+    // Not a MultiLineString with a MultiLineString element
+    ensure_equals(GEOSGeomTypeId(result_), GEOS_GEOMETRYCOLLECTION);
+    ensure_equals(toWKT(result_), "GEOMETRYCOLLECTION (LINESTRING (0 0, 1 1, 0 0), MULTILINESTRING ((10 10, 11 11, 10 10), (0 0, 30 0, 30 30, 0 30, 0 0)))");
 }
 
 } // namespace tut

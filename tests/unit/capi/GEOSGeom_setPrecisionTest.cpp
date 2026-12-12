@@ -326,5 +326,33 @@ void object::test<23>()
     checkPrecision(wkt,  100000, "LINESTRING ( 700000 200000,  700000 1400000)");
 }
 
-} // namespace tut
+template<>
+template<>
+void object::test<24>()
+{
+    // https://github.com/libgeos/geos/issues/1365{
+    set_test_name("M value retained on last point");
 
+    input_ = fromWKT("POLYGON ZM ((0 0 6 7, 0 1 1 1, 1 1 2 3, 1 0 4 5, 0 0 6 7))");
+    result_ = GEOSGeom_setPrecision(input_, 0.1, 0);
+
+    ensure_geometry_equals_identical(result_, input_);
+}
+
+template<>
+template<>
+void object::test<25>()
+{
+    set_test_name("MultiPolygon with rings collapsed to lines gives a GeometryCollection");
+
+    input_ = fromWKT("MULTIPOLYGON (((0 0, 1 1, 0 0)), ((10 10, 11 11, 10 10), (0 0, 30 0, 30 30, 0 30, 0 0)))");
+
+    result_ = GEOSGeom_setPrecision(input_, 1.0, GEOS_PREC_NO_TOPO);
+    ensure(result_);
+
+    // Not a MultiLineString with a MultiLineString element
+    ensure_equals(GEOSGeomTypeId(result_), GEOS_GEOMETRYCOLLECTION);
+    ensure_equals(toWKT(result_), "GEOMETRYCOLLECTION (LINESTRING (0 0, 1 1, 0 0), MULTILINESTRING ((10 10, 11 11, 10 10), (0 0, 30 0, 30 30, 0 30, 0 0)))");
+}
+
+} // namespace tut

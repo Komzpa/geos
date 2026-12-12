@@ -61,13 +61,18 @@ public:
     /// Returns a read-only pointer to internal CoordinateSequence
     const CoordinateSequence* getCoordinatesRO() const;
 
+    /// Returns a read-only pointer to internal CoordinateSequence
+    const std::shared_ptr<const CoordinateSequence>& getSharedCoordinates() const;
+
     const SimpleCurve* getCurveN(std::size_t) const override;
+
+    const CoordinateXY& getEndCoordinate() const override;
 
     /// \brief
     /// Return the end point of the LineString
     /// or NULL if this is an EMPTY LineString.
     ///
-    virtual std::unique_ptr<Point> getEndPoint() const;
+    std::unique_ptr<Point> getEndPoint() const override;
 
     const Envelope* getEnvelopeInternal() const override
     {
@@ -78,13 +83,15 @@ public:
 
     std::size_t getNumPoints() const override;
 
-    virtual std::unique_ptr<Point> getPointN(std::size_t n) const;
+    std::unique_ptr<Point> getPointN(std::size_t n) const override;
+
+    const CoordinateXY& getStartCoordinate() const override;
 
     /// \brief
     /// Return the start point of the LineString
     /// or NULL if this is an EMPTY LineString.
     ///
-    virtual std::unique_ptr<Point> getStartPoint() const;
+    std::unique_ptr<Point> getStartPoint() const override;
 
     bool hasM() const override;
 
@@ -98,27 +105,17 @@ public:
 
     bool isEmpty() const override;
 
-    /** \brief
-     * Normalizes a SimpleCurve.
-     *
-     * A normalized simple curve
-     * has the first point which is not equal to its reflected point
-     * less than the reflected point.
-     */
-    void normalize() override;
+    std::unique_ptr<SimpleCurve> clone() const;
 
-    /**
-     * \brief
-     * Take ownership of the CoordinateSequence managed by this geometry.
-     * After releasing the coordinates, the geometry should be considered
-     * in a moved-from state and should not be accessed.
-     * @return this Geometry's CoordinateSequence.
-     */
-    std::unique_ptr<CoordinateSequence> releaseCoordinates();
+    std::unique_ptr<SimpleCurve> reverse() const;
 
 protected:
 
     SimpleCurve(const SimpleCurve& other);
+
+    SimpleCurve(const std::shared_ptr<const CoordinateSequence>& newCoords,
+                bool isLinear,
+                const GeometryFactory& factory);
 
     SimpleCurve(std::unique_ptr<CoordinateSequence>&& newCoords,
                 bool isLinear,
@@ -128,14 +125,8 @@ protected:
 
     Envelope computeEnvelopeInternal(bool isLinear) const;
 
-    // TODO: hold value or shared_ptr instead of unique_ptr?
-    std::unique_ptr<CoordinateSequence> points;
+    std::shared_ptr<const CoordinateSequence> points;
     mutable Envelope envelope;
-
-
-private:
-
-    void normalizeClosed();
 };
 
 }

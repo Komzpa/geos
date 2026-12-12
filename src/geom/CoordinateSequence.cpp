@@ -362,14 +362,25 @@ CoordinateSequence::atLeastNCoordinatesOrNothing(std::size_t n,
 const CoordinateXY*
 CoordinateSequence::minCoordinate() const
 {
+    if (isEmpty()) {
+        return nullptr;
+    }
+    return &getAt<CoordinateXY>(minCoordinateIndex());
+}
+
+std::size_t
+CoordinateSequence::minCoordinateIndex() const
+{
     const CoordinateXY* minCoord = nullptr;
+    std::size_t minIndex = std::numeric_limits<std::size_t>::max();
     const std::size_t p_size = getSize();
     for(std::size_t i = 0; i < p_size; i++) {
         if(minCoord == nullptr || minCoord->compareTo(getAt<CoordinateXY>(i)) > 0) {
             minCoord = &getAt<CoordinateXY>(i);
+            minIndex = i;
         }
     }
-    return minCoord;
+    return minIndex;
 }
 
 size_t
@@ -386,17 +397,28 @@ CoordinateSequence::indexOf(const CoordinateXY* coordinate,
 }
 
 void
-CoordinateSequence::scroll(CoordinateSequence* cl,
-                           const CoordinateXY* firstCoordinate)
+CoordinateSequence::scroll(CoordinateSequence* cl, const CoordinateXY* firstCoordinate)
 {
-    std::size_t ind = indexOf(firstCoordinate, cl);
+    cl->scroll(firstCoordinate);
+}
+
+void
+CoordinateSequence::scroll(const CoordinateXY* firstCoordinate)
+{
+    std::size_t ind = indexOf(firstCoordinate, this);
     if(ind == 0 || ind == std::numeric_limits<std::size_t>::max()) {
         return;    // not found or already first
     }
 
-    std::rotate(cl->m_vect.begin(),
-        std::next(cl->m_vect.begin(), static_cast<std::ptrdiff_t>(ind * cl->stride())),
-        cl->m_vect.end());
+    scroll(ind);
+}
+
+void
+CoordinateSequence::scroll(size_t ind)
+{
+    std::rotate(m_vect.begin(),
+        std::next(m_vect.begin(), static_cast<std::ptrdiff_t>(ind * stride())),
+        m_vect.end());
 }
 
 int
@@ -605,6 +627,37 @@ CoordinateSequence::setPoints(const std::vector<CoordinateXY>& v)
     m_vect.resize(m_stride * v.size());
     for (std::size_t i = 0; i < v.size(); i++) {
         setAt(v[i], i);
+    }
+}
+
+void
+CoordinateSequence::setZM(bool p_hasZ, bool p_hasM)
+{
+    if (p_hasZ != hasZ() || p_hasM != hasM()) {
+        CoordinateSequence newSeq(0, p_hasZ, p_hasM);
+        newSeq.add(*this);
+        *this = std::move(newSeq);
+    }
+
+    // Make sure we don't carry over Z values that were hiding in a
+    // self-declared 2D sequence.
+    if (!p_hasZ && (getCoordinateType() == CoordinateType::XYZ || getCoordinateType() == CoordinateType::XYZM)) {
+        const Coordinate& nullCoord = Coordinate::getNull();
+        for (std::size_t i = 2; i < m_vect.size(); i += stride()) {
+            m_vect[i] = nullCoord.z;
+        }
+    }
+}
+
+void
+CoordinateSequence::swap(std::size_t i, std::size_t j)
+{
+    using difference_type = decltype(m_vect)::difference_type;
+
+    if (i != j) {
+        std::swap_ranges(std::next(m_vect.begin(), static_cast<difference_type>(i*stride())),
+                         std::next(m_vect.begin(), static_cast<difference_type>(i+1) * stride()),
+                         std::next(m_vect.begin(), static_cast<difference_type>(j*stride())));
     }
 }
 

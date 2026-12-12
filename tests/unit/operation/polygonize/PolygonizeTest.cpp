@@ -62,8 +62,8 @@ struct test_polygonizetest_data {
     void
     printAll(std::ostream& os, T& cnt)
     {
-        for(typename T::iterator i = cnt.begin(), e = cnt.end(); i != e; ++i) {
-            os << **i << std::endl;
+        for(auto& geom : cnt) {
+            os << geom->toString() << std::endl;
         }
     }
 
@@ -71,9 +71,8 @@ struct test_polygonizetest_data {
     bool
     contains(T& cnt, const Geom* g)
     {
-        for(typename T::iterator i = cnt.begin(), e = cnt.end(); i != e; ++i) {
-            const auto& element = *i;
-            if(element->equalsExact(g)) {
+        for(const auto& element : cnt) {
+            if(element->equalsIdentical(g)) {
                 return true;
             }
         }
@@ -92,9 +91,9 @@ struct test_polygonizetest_data {
                  << ob.size() << endl;
             return false;
         }
-        for(typename T::iterator i = ex.begin(), e = ex.end(); i != e; ++i) {
-            if(! contains(ob, i->get())) {
-                cout << "Expected " << wktwriter.write(i->get())
+        for(const auto& expected : ex) {
+            if(! contains(ob, expected.get())) {
+                cout << "Expected " << wktwriter.write(expected.get())
                      << " not found" << endl;
                 return false;
             }
@@ -137,7 +136,7 @@ struct test_polygonizetest_data {
         }
 
         switch(typ) {
-            case ResultType::POLYGONS: retGeoms = asGeometry(polygonizer.getPolygons()); break;
+            case ResultType::POLYGONS: retGeoms = asGeometry(polygonizer.getSurfaces()); break;
             case ResultType::CUT_EDGES: retGeoms = asGeometry(polygonizer.getCutEdges()); break;
             case ResultType::DANGLES: retGeoms = asGeometry(polygonizer.getDangles()); break;
             case ResultType::INVALID_RING_LINES: retGeoms = asGeometry(polygonizer.getInvalidRingLines()); break;
@@ -379,6 +378,124 @@ void object::test<10>()
         {"MULTILINESTRING ((3 8, 3 3, 1 6, 1 5, 3 8), (7 3, 7 8, 9 5, 9 6, 7 3))"},
         false,
         INVALID_RING_LINES);
+}
+
+template<>
+template<>
+void object::test<11>()
+{
+    set_test_name("Z/M preserved");
+
+    doTest(
+        {"GEOMETRYCOLLECTION ("
+            "LINESTRING ZM (10 0 3 4, 0 0 0 0, 0 10 1 2, 10 10 2 3),"
+            "LINESTRING ZM (10 10 2 3, 10 0 3 4),"
+            "LINESTRING M (10 0 8, 20 0 9, 10 10 11))"
+        },
+        {
+          "POLYGON ZM ((0 0 0 0, 0 10 1 2, 10 10 2 3, 10 0 3 4, 0 0 0 0))",
+          "POLYGON ZM ((10 0 3 4, 10 10 2 3, 20 0 NaN 9, 10 0 3 8))"
+        },
+        false,
+        POLYGONS);
+}
+
+template<>
+template<>
+void object::test<12>()
+{
+    set_test_name("curved inputs");
+
+    std::vector<std::string> input{
+        "MULTICURVE ((10 0, 0 0, 0 10, 10 10), CIRCULARSTRING (10 10, 5 5, 10 0), COMPOUNDCURVE ((10 10, 20 10, 20 0, 10 0), CIRCULARSTRING (10 0, 15 5, 10 10)))"
+    };
+
+    std::vector<std::string> expected{
+        "CURVEPOLYGON (COMPOUNDCURVE ((0 0, 0 10, 10 10), CIRCULARSTRING (10 10, 5 5, 10 0), (10 0, 0 0)))",
+        "CURVEPOLYGON (CIRCULARSTRING (10 0, 5 5, 10 10, 15 5, 10 0))",
+        "CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (10 0, 15 5, 10 10), (10 10, 20 10, 20 0, 10 0)))"
+    };
+
+    doTest(input, expected, false, POLYGONS);
+
+    // remove the hole
+    expected.erase(expected.begin() + 1);
+    doTest(input, expected, true, POLYGONS);
+}
+
+template<>
+template<>
+void object::test<13>()
+{
+    set_test_name("curved dangle");
+
+    doTest({"LINESTRING (0 0, 1 0, 1 1, 0 0)", "CIRCULARSTRING (1 1, 2 2, 3 1)"},
+           {"CIRCULARSTRING (1 1, 2 2, 3 1)"},
+           false,
+           DANGLES);
+}
+
+template<>
+template<>
+void object::test<14>()
+{
+    set_test_name("curved inputs requiring PIP test");
+
+    std::vector<std::string> input{
+        "COMPOUNDCURVE(CIRCULARSTRING (-4 -3, 0 5, 4 -3), (4 -3, -4 -3))",
+        "COMPOUNDCURVE((-4 -3, -1 0), CIRCULARSTRING (-1 0, 0 1, 1 0), (1 0, -4 -3))"
+    };
+
+    std::vector<std::string> expected{
+        "CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (-4 -3, 0 5, 4 -3), (4 -3, -4 -3)), COMPOUNDCURVE ((-4 -3, 1 0), CIRCULARSTRING (1 0, 0 1, -1 0), (-1 0, -4 -3)))",
+        "CURVEPOLYGON (COMPOUNDCURVE ((-4 -3, -1 0), CIRCULARSTRING (-1 0, 0 1, 1 0), (1 0, -4 -3)))"
+    };
+
+    doTest(input, expected, false, POLYGONS);
+
+    expected.erase(expected.begin() + 1);
+
+    doTest(input, expected, true, POLYGONS);
+}
+
+template<>
+template<>
+void object::test<15>()
+{
+    set_test_name("mixed dimension inputs");
+
+    std::vector<std::string> input{
+        "LINESTRING (0 0, 1 0)",
+        "LINESTRING Z (1 0 6, 2 2 9)",
+        "LINESTRING M (2 2 8, 0 0 7)"};
+
+    std::vector<std::string> expected{
+        "POLYGON ZM ((0 0 NaN 7, 1 0 6 NaN, 2 2 9 8, 0 0 NaN 7))",
+    };
+
+    doTest(input, expected, false, POLYGONS);
+
+    std::reverse(input.begin(), input.end());
+
+    doTest(input, expected, false, POLYGONS);
+}
+
+template<>
+template<>
+void object::test<16>()
+{
+    set_test_name("mixed-dimension curved and linear inputs");
+
+    std::vector<std::string> input{
+        "LINESTRING Z (-5 0 10, 5 0 20)",
+        "CIRCULARSTRING (-5 0, 0 5, 5 0)"
+    };
+
+    std::vector<std::string> expected{
+        "CURVEPOLYGON Z (COMPOUNDCURVE((-5 0 10, 5 0 20), CIRCULARSTRING (5 0 20, 0 5 NaN, -5 0 10)))"
+    };
+
+    doTest(input, expected, false, POLYGONS);
 }
 
 } // namespace tut

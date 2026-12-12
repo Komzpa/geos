@@ -140,21 +140,25 @@ void object::test<7>
 
     result_ = GEOSIntersection(geom1_, geom2_);
 
+#ifdef FE_INVALID
     ensure(!std::fetestexcept(FE_INVALID));
+#endif
 }
 
 template<>
 template<>
 void object::test<8>()
 {
+    set_test_name("curved input");
+
     geom1_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
     geom2_ = fromWKT("LINESTRING (1 0, 2 1)");
 
-    ensure(geom1_);
-    ensure(geom2_);
-
     result_ = GEOSIntersection(geom1_, geom2_);
-    ensure("curved geometry not supported", result_ == nullptr);
+    ensure(result_);
+
+    expected_ = fromWKT("POINT (1.7071067812 0.7071067812)");
+    ensure_geometry_equals(result_, expected_, 1e-8);
 }
 
 // https://github.com/libgeos/geos/issues/1074
@@ -171,6 +175,24 @@ void object::test<9>()
     ensure(result_ != nullptr);
     ensure("HasZ", GEOSHasZ(result_));
     ensure("HasM", GEOSHasM(result_));
+}
+
+template<>
+template<>
+void object::test<10>()
+{
+    set_test_name("curved input is not linearized when CurveToLineParams registered with a context");
+    useContext();
+
+    geom1_ = fromWKT("CIRCULARSTRING (0 0, 1 1, 2 0)");
+    geom2_ = fromWKT("POLYGON ((0 0, 2 0, 2 2, 0 2, 0 0))");
+
+    GEOSCurveToLineParams_setMaxStepDegrees_r(ctxt_, curveToLineParams_, 45);
+    GEOSContext_setCurveToLineParams_r(ctxt_, curveToLineParams_);
+
+    result_ = GEOSIntersection_r(ctxt_, geom1_, geom2_);
+
+    ensure_geometry_equals(result_, geom1_, 1e-8);
 }
 
 } // namespace tut

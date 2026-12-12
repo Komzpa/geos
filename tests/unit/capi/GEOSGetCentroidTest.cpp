@@ -138,11 +138,36 @@ template<>
 template<>
 void object::test<6>()
 {
+    set_test_name("curved inputs");
+    useContext();
+
     input_ = fromWKT("CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (0 0, 1 1, 2 0), (2 0, 0 0)))");
     ensure(input_ != nullptr);
 
-    result_ = GEOSGetCentroid(input_);
+    result_ = GEOSGetCentroid_r(ctxt_, input_);
     ensure("curved geometry not supported", result_ == nullptr);
+
+    useCurveConversion();
+    result_ = GEOSGetCentroid_r(ctxt_, input_);
+    ensure(result_);
+    ensure_equals(GEOSGeomTypeId_r(ctxt_, result_), GEOS_POINT);
+}
+
+template<>
+template<>
+void object::test<7>()
+{
+    set_test_name("Z/M dimensions ignored");
+
+    input_ = fromWKT("LINESTRING ZM (0 0 4 3, 2 6 9 1)");
+    ensure(input_);
+
+    result_ = GEOSGetCentroid(input_);
+    ensure(result_);
+
+    expected_ = fromWKT("POINT (1 3)");
+    ensure(expected_);
+    ensure_geometry_equals_identical(result_, expected_);
 }
 
 } // namespace tut

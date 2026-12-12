@@ -72,13 +72,38 @@ template<>
 template<>
 void object::test<4>()
 {
+    set_test_name("curved inputs");
+    useContext();
+
     input_ = fromWKT("CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (0 0, 1 1, 2 0), (2 0, 0 0)))");
     ensure(input_ != nullptr);
 
-    result_ = GEOSConstrainedDelaunayTriangulation(input_);
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
     ensure("curved geometry not supported", result_ == nullptr);
+
+    useCurveConversion();
+
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    ensure(result_);
+
+    ensure_equals(GEOSGeomTypeId_r(ctxt_, result_), GEOS_GEOMETRYCOLLECTION);
 }
 
+template<>
+template<>
+void object::test<5>()
+{
+    set_test_name("POLYGON ZM input");
+
+    input_ = fromWKT("POLYGON ZM ((0 0 4 3, 1 7 9 8, 6 2 6 2, 0 0 4 4))");
+    ensure(input_);
+
+    result_ = GEOSConstrainedDelaunayTriangulation(input_);
+    ensure(result_);
+
+    ensure(GEOSHasZ(result_));
+    ensure(!GEOSHasM(result_));
+}
 
 } // namespace tut
 

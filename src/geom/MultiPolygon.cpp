@@ -22,8 +22,10 @@
 #include <geos/geom/Polygon.h>
 #include <geos/geom/MultiPolygon.h>
 #include <geos/geom/MultiLineString.h>
+#include <geos/geom/MultiSurface.h>
 #include <geos/geom/GeometryFactory.h>
 #include <geos/geom/Dimension.h>
+#include <geos/util/IllegalArgumentException.h>
 
 #include <cassert>
 #include <string>
@@ -41,7 +43,13 @@ MultiPolygon::MultiPolygon(std::vector<std::unique_ptr<Polygon>> && newPolys, co
 
 MultiPolygon::MultiPolygon(std::vector<std::unique_ptr<Geometry>> && newPolys, const GeometryFactory& factory)
         : GeometryCollection(std::move(newPolys), factory)
-{}
+{
+    for (const auto& geom : geometries) {
+        if (geom->getGeometryTypeId() != GEOS_POLYGON) {
+            throw util::IllegalArgumentException("All elements of MultiPolygon must be a Polygon");
+        }
+    }
+}
 
 MultiPolygon::~MultiPolygon() {}
 
@@ -85,6 +93,26 @@ MultiPolygon::getBoundary() const
     }
 
     return getFactory()->createMultiLineString(std::move(allRings));
+}
+
+GeometryCollection*
+MultiPolygon::getCurvedImpl(const algorithm::LineToCurveParams& params) const {
+    std::vector<std::unique_ptr<Geometry>> curvedGeoms(geometries.size());
+
+    bool hasCurves = false;
+
+    for (std::size_t i = 0; i < geometries.size(); i++) {
+        curvedGeoms[i] = geometries[i]->getCurved(params);
+        if (curvedGeoms[i]->hasCurvedComponents()) {
+            hasCurves = true;
+        }
+    }
+
+    if (hasCurves) {
+        return getFactory()->createMultiSurface(std::move(curvedGeoms)).release();
+    }
+
+    return getFactory()->createMultiPolygon(std::move(curvedGeoms)).release();
 }
 
 GeometryTypeId
