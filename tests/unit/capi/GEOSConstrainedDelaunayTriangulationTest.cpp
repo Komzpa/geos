@@ -105,5 +105,77 @@ void object::test<5>()
     ensure(!GEOSHasM(result_));
 }
 
+template<>
+template<>
+void object::test<6>()
+{
+    set_test_name("interrupt constrained triangulation in ear clipper");
+    useContext();
+
+    geom1_ = fromWKT("POINT (0 0)");
+    input_ = GEOSBuffer_r(ctxt_, geom1_, 1, 1024);
+    ensure(input_);
+
+    int checks = 0;
+    GEOSContext_setInterruptCallback_r(ctxt_, [](void* data) {
+        // Let the entry check pass so ear clipping runs before interrupting at iteration 1000.
+        return static_cast<int>(++*static_cast<int*>(data) >= 2);
+    }, &checks);
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    GEOSContext_setInterruptCallback_r(ctxt_, nullptr, nullptr);
+    ensure("triangulation was not interrupted", result_ == nullptr);
+
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    ensure(result_);
+}
+
+template<>
+template<>
+void object::test<7>()
+{
+    set_test_name("interrupt constrained triangulation in hole joiner and improver");
+    useContext();
+
+    // Two holes trigger two checks in PolygonHoleJoiner before ear clipping begins.
+    input_ = fromWKT(
+        "POLYGON ((0 0, 10 0, 10 10, 0 10, 0 0), "
+        "(1 1, 2 1, 2 2, 1 2, 1 1), "
+        "(4 4, 5 4, 5 5, 4 5, 4 4))");
+    ensure(input_);
+
+    int checks = 0;
+    GEOSContext_setInterruptCallback_r(ctxt_, [](void* data) {
+        return static_cast<int>(++*static_cast<int*>(data) >= 2);
+    }, &checks);
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    GEOSContext_setInterruptCallback_r(ctxt_, nullptr, nullptr);
+    ensure("hole joining was not interrupted", result_ == nullptr);
+    ensure_equals(checks, 2);
+
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    ensure(result_);
+    GEOSGeom_destroy_r(ctxt_, result_);
+    result_ = nullptr;
+    GEOSGeom_destroy_r(ctxt_, input_);
+    input_ = nullptr;
+
+    // A convex 600-gon takes < 1000 ear-clipper iterations (1 check), so check #2 is in TriDelaunayImprover.
+    geom1_ = fromWKT("POINT (0 0)");
+    input_ = GEOSBuffer_r(ctxt_, geom1_, 1, 150);
+    ensure(input_);
+
+    checks = 0;
+    GEOSContext_setInterruptCallback_r(ctxt_, [](void* data) {
+        return static_cast<int>(++*static_cast<int*>(data) >= 2);
+    }, &checks);
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    GEOSContext_setInterruptCallback_r(ctxt_, nullptr, nullptr);
+    ensure("Delaunay improvement was not interrupted", result_ == nullptr);
+    ensure_equals(checks, 2);
+
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    ensure(result_);
+}
+
 } // namespace tut
 
