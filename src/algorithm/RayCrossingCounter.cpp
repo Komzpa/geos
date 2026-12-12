@@ -17,6 +17,7 @@
  **********************************************************************/
 
 #include <geos/algorithm/CGAlgorithmsDD.h>
+#include <geos/algorithm/CircularArcs.h>
 #include <geos/algorithm/RayCrossingCounter.h>
 #include <geos/geom/CircularArc.h>
 #include <geos/geom/Coordinate.h>
@@ -264,40 +265,11 @@ RayCrossingCounter::pointsIntersectingHorizontalRay(const geom::CircularArc& arc
 void
 RayCrossingCounter::countArc(const geom::CircularArc& arc)
 {
-    // For each arc, check if it crosses
-    // a horizontal ray running from the test point in
-    // the positive x direction.
-
-    // If the arc is degenerate, process it is two line segments
-    if (arc.isLinear()) {
-        countSegment(arc.p0(), arc.p1());
-        countSegment(arc.p1(), arc.p2());
-        return;
+    std::size_t crossings = 0;
+    if (CircularArcs::isOnArc(arc.p0(), arc.p1(), arc.p2(), point, &crossings)) {
+        isPointOnSegment = true;
     }
-
-    // Check if the arc is strictly to the left of the test point
-    geom::Envelope arcEnvelope;
-    CircularArcs::expandEnvelope(arcEnvelope, arc.p0(), arc.p1(), arc.p2());
-
-    if (arcEnvelope.getMaxX() < point.x) {
-        return;
-    }
-
-    // Evaluate all arcs whose envelope is to the right of the test point.
-    if (arcEnvelope.getMaxY() >= point.y && arcEnvelope.getMinY() <= point.y) {
-        if (arc.containsPoint(point)) {
-            isPointOnSegment = true;
-            return;
-        }
-
-        auto intPts = pointsIntersectingHorizontalRay(arc, point);
-        if (!intPts[0].isNull() && shouldCountCrossing(arc, intPts[0])) {
-            crossingCount++;
-        }
-        if (!intPts[1].isNull() && shouldCountCrossing(arc, intPts[1])) {
-            crossingCount++;
-        }
-    }
+    crossingCount += crossings;
 }
 
 geom::Location

@@ -16,6 +16,7 @@
 
 #include <geos/export.h>
 #include <geos/geom/Coordinate.h>
+#include <geos/geom/Location.h>
 
 #include <array>
 #include <optional>
@@ -125,6 +126,23 @@ public:
     containsPointOnCircle(const geom::CoordinateXY& center,
                           const geom::CoordinateXY& p0, const geom::CoordinateXY& p2, bool isCCW,
                           const geom::CoordinateXY& q);
+
+    /** Locate a point relative to the full circle defined by antipodal endpoints p0 and p1.
+     *
+     * @param p0 A point on the circle
+     * @param p1 The antipodal point on the circle
+     * @param q The point to locate
+     * @return Location::BOUNDARY, Location::INTERIOR, or Location::EXTERIOR
+     */
+    static geom::Location
+    locatePointInCircle(const geom::CoordinateXY& p0,
+                        const geom::CoordinateXY& p1,
+                        const geom::CoordinateXY& q);
+
+    /// Test whether q is on the arc. Optionally count crossings to the right of q.
+    static bool
+    isOnArc(const geom::CoordinateXY& p0, const geom::CoordinateXY& p1,
+            const geom::CoordinateXY& p2, const geom::CoordinateXY& q, std::size_t* crossings = nullptr);
 
     /** Calculates the distance between an arc and a point.
      *
