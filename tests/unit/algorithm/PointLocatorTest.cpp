@@ -189,5 +189,19 @@ void object::test<10>()
                  "CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (0 0, 1e16 1, 3e16 0), (3e16 0, 0 0)))");
 }
 
+template<>
+template<>
+void object::test<11>()
+{
+    set_test_name("Reversing a near-collinear major arc preserves its envelope");
+
+    runPtLocator(Location::INTERIOR, Coordinate(1, -1),
+                 "CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (0 0, 100000001 100000002, 100000000 100000001),"
+                 " (100000000 100000001, 0 0)))");
+    runPtLocator(Location::INTERIOR, Coordinate(1, -1),
+                 "CURVEPOLYGON (COMPOUNDCURVE (CIRCULARSTRING (100000000 100000001, 100000001 100000002, 0 0),"
+                 " (0 0, 100000000 100000001)))");
+}
+
 } // namespace tut
 

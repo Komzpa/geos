@@ -14,6 +14,7 @@
 
 #include <geos/algorithm/Angle.h>
 #include <geos/algorithm/CircularArcs.h>
+#include <geos/algorithm/CGAlgorithmsDD.h>
 #include <geos/algorithm/Orientation.h>
 #include <geos/algorithm/RayCrossingCounter.h>
 #include <geos/geom/Envelope.h>
@@ -22,6 +23,8 @@
 #include <geos/geom/Triangle.h>
 #include <geos/math/DD.h>
 #include <geos/triangulate/quadedge/TrianglePredicate.h>
+
+#include <limits>
 
 using geos::geom::CoordinateSequence;
 using geos::geom::CoordinateXY;
@@ -261,6 +264,18 @@ arcScale(const CoordinateXY& p0, const CoordinateXY& p1, const CoordinateXY& p2)
     return 0;
 }
 
+// The circumcentre denominator is twice the orientation determinant.
+// If cancellation obscures its sign, the double result can be infinite
+// for one direction of a non-collinear arc.
+static CoordinateXY
+arcCircumcentre(const CoordinateXY& a, const CoordinateXY& b, const CoordinateXY& c)
+{
+    if (CGAlgorithmsDD::orientationIndexFilter(a.x, a.y, b.x, b.y, c.x, c.y) == CGAlgorithmsDD::FAILURE) {
+        return CGAlgorithmsDD::circumcentreDD(a, b, c);
+    }
+    return geom::Triangle::circumcentre(a, b, c);
+}
+
 void
 CircularArcs::expandEnvelope(geom::Envelope& e, const geom::CoordinateXY& p0, const geom::CoordinateXY& p1,
                              const geom::CoordinateXY& p2)
@@ -284,7 +299,7 @@ CircularArcs::expandEnvelope(geom::Envelope& e, const geom::CoordinateXY& p0, co
 
     // The center calculation based on squared dot products loses precision
     // for shallow arcs. Use the translated circumcenter for the envelope.
-    const CoordinateXY center = p0 == p2 ? getCenter(p0, p1, p2) : geom::Triangle::circumcentre(p0, p1, p2);
+    const CoordinateXY center = p0 == p2 ? getCenter(p0, p1, p2) : arcCircumcentre(p0, p1, p2);
 
     // zero-length arc
     if (center == p0 || center == p1 || center == p2) {
@@ -539,8 +554,18 @@ CircularArcs::isOnArc(const CoordinateXY& p0, const CoordinateXY& p1, const Coor
         return true;
     }
     if (int shift = arcScale(p0, p1, p2)) {
-        return isOnArc(scalePoint(p0, shift), scalePoint(p1, shift), scalePoint(p2, shift),
-                       scalePoint(q, shift), crossings);
+        const auto a = scalePoint(p0, shift);
+        const auto b = scalePoint(p1, shift);
+        const auto c = scalePoint(p2, shift);
+        auto query = scalePoint(q, shift);
+        // Scaling a tiny arc can send a finite ray origin to -infinity.
+        // Moving it just left of the arc preserves every crossing.
+        if (crossings && query.x == -std::numeric_limits<double>::infinity()) {
+            Envelope env;
+            expandEnvelope(env, a, b, c);
+            query.x = std::nextafter(env.getMinX(), query.x);
+        }
+        return isOnArc(a, b, c, query, crossings);
     }
     if (p0 == p2) {
         const auto loc = locatePointInCircle(p0, p1, q);
@@ -605,7 +630,7 @@ CircularArcs::isOnArc(const CoordinateXY& p0, const CoordinateXY& p1, const Coor
         Envelope env;
         expandEnvelope(env, a, p1, b);
         const bool passes = a.y > q.y ? env.getMinY() < q.y : env.getMaxY() > q.y;
-        if (passes && q.x < geom::Triangle::circumcentre(a, p1, b).x) {
+        if (passes && q.x < arcCircumcentre(a, p1, b).x) {
             *crossings = 2;
         }
     }

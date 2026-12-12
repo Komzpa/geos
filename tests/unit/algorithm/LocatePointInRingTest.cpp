@@ -446,5 +446,21 @@ void object::test<20>()
     }
 }
 
+template<>
+template<>
+void object::test<21>()
+{
+    set_test_name("A ray from far left still crosses a small arc");
+
+    const auto arc = CircularArc::create(CoordinateXY{0, 0}, {1e-200, 1e-200}, {2e-200, 1e-200});
+    for (double x : {-1e200, 1e200}) {
+        const CoordinateXY q{x, 5e-201};
+        RayCrossingCounter counter(q);
+        counter.countArc(arc);
+        ensure_equals(counter.getCount(), x < 0 ? 1u : 0u);
+        ensure(!counter.isOnSegment());
+    }
+}
+
 } // namespace tut
 
