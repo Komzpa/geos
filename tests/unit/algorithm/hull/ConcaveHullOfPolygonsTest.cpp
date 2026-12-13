@@ -99,6 +99,19 @@ void object::test<2>()
         "POLYGON ((1 9, 5 8, 9 9, 4 4, 7 1, 2 1, 1 9))" );
     checkHull(wkt, 1000,
         "POLYGON ((1 9, 9 9, 7 1, 2 1, 1 9))" );
+
+    // Getting the fill uses a tight boundary without changing the hull.
+    auto input = reader_.read(wkt);
+    ConcaveHullOfPolygons hull(input.get());
+    hull.setMaximumEdgeLength(1000);
+    auto expected = ConcaveHullOfPolygons::concaveHullByLength(input.get(), 1000);
+    auto fill = ConcaveHullOfPolygons::concaveFillByLength(input.get(), 1000);
+    ensure_equals_geometry(hull.getFill().get(), fill.get());
+    ensure_equals_geometry(hull.getHull().get(), expected.get());
+    ensure_equals_geometry(hull.getHull().get(), expected.get());
+    hull.setTight(true);
+    ensure_equals_geometry(hull.getFill().get(), fill.get());
+    ensure_equals_geometry(hull.getHull().get(), input.get());
 }
 
 //

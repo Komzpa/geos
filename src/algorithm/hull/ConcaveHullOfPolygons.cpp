@@ -160,6 +160,14 @@ ConcaveHullOfPolygons::getHull()
     if (inputPolygons->isEmpty() || inputPolygons->getArea() == 0) {
         return createEmptyHull();
     }
+    // A second call must not append to the previous triangulation.
+    if (!polygonRings.empty()) {
+        borderEdgeMap.clear();
+        hullTris.clear();
+        borderTriQue.clear();
+        triList = {};
+        polygonRings.clear();
+    }
     buildHullTris();
     return createHullGeometry(true);
 }
@@ -168,12 +176,17 @@ ConcaveHullOfPolygons::getHull()
 std::unique_ptr<Geometry>
 ConcaveHullOfPolygons::getFill()
 {
-    isTight = true;
     if (inputPolygons->isEmpty()) {
         return createEmptyHull();
     }
-    buildHullTris();
-    return createHullGeometry(false);
+    // Fill always uses a tight boundary, independently of the hull setting.
+    ConcaveHullOfPolygons fill(inputPolygons);
+    fill.maxEdgeLength = maxEdgeLength;
+    fill.maxEdgeLengthRatio = maxEdgeLengthRatio;
+    fill.isHolesAllowed = isHolesAllowed;
+    fill.isTight = true;
+    fill.buildHullTris();
+    return fill.createHullGeometry(false);
 }
 
 /* private */
