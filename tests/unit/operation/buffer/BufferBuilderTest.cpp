@@ -124,5 +124,19 @@ void object::test<1>
     }
 }
 
+// Wrapping disconnected inputs in singleton collections must preserve both buffers.
+template<>
+template<>
+void object::test<2>()
+{
+    auto points = wktreader.read("MULTIPOINT ((0 0), (10 0))");
+    auto expected = points->buffer(1);
+    ensure_equals(expected->getNumGeometries(), 2u);
+    auto nested = wktreader.read("GEOMETRYCOLLECTION (GEOMETRYCOLLECTION (MULTIPOINT ((0 0), (10 0))))");
+    auto result = nested->buffer(1);
+    ensure_equals(result->getNumGeometries(), 2u);
+    ensure(result->equals(expected.get()));
+}
+
 } // namespace tut
 
