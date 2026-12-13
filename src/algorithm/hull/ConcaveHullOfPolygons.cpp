@@ -163,8 +163,6 @@ ConcaveHullOfPolygons::getHull()
     // A second call must not append to the previous triangulation.
     if (!polygonRings.empty()) {
         borderEdgeMap.clear();
-        hullTris.clear();
-        borderTriQue.clear();
         triList = {};
         polygonRings.clear();
     }
