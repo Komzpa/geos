@@ -502,12 +502,19 @@ BufferBuilder::buffer(const Geometry* g, double distance)
 
         //  Heuristic to remove artifacts caused by topology robustness problems
         //  or buffer curve generation anomalies.
-        //  Uses fact that for distance > 0 single-element inputs must create single element buffers.
+        //  For distance > 0, a single connected input produces a connected buffer.
         //  This does not hold if distance <= 0;
         //  distance = 0 can create multipolygon results due to topology collapse,
         //  and distance < 0 may erode polygons so they are disconnected.
-        if (distance > 0 && g->getNumGeometries() == 1 && resultPolyList.size() > 1) {
-            keepLargestArea(resultPolyList);
+        if (distance > 0 && resultPolyList.size() > 1) {
+            // A single collection member can itself have disconnected parts.
+            const Geometry* part = g;
+            while (part->isCollection() && part->getNumGeometries() == 1) {
+                part = part->getGeometryN(0);
+            }
+            if (!part->isCollection()) {
+                keepLargestArea(resultPolyList);
+            }
         }
 
         // resultPolyList ownership transferred here
