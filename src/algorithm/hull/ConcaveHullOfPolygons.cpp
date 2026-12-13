@@ -124,7 +124,7 @@ ConcaveHullOfPolygons::ConcaveHullOfPolygons(const Geometry* geom)
 void
 ConcaveHullOfPolygons::setMaximumEdgeLength(double edgeLength)
 {
-    if (edgeLength < 0)
+    if (!(edgeLength >= 0))
         throw util::IllegalArgumentException("Edge length must be non-negative");
     maxEdgeLength = edgeLength;
     maxEdgeLengthRatio = -1;
@@ -134,7 +134,7 @@ ConcaveHullOfPolygons::setMaximumEdgeLength(double edgeLength)
 void
 ConcaveHullOfPolygons::setMaximumEdgeLengthRatio(double edgeLengthRatio)
 {
-    if (edgeLengthRatio < 0 || edgeLengthRatio > 1)
+    if (!(edgeLengthRatio >= 0 && edgeLengthRatio <= 1))
         throw util::IllegalArgumentException("Edge length ratio must be in range [0,1]");
     maxEdgeLengthRatio = edgeLengthRatio;
 }
