@@ -132,7 +132,7 @@ ConcaveHull::alphaShape(
 void
 ConcaveHull::setMaximumEdgeLength(double edgeLength)
 {
-    if (edgeLength < 0)
+    if (!(edgeLength >= 0))
         throw util::IllegalArgumentException("Edge length must be non-negative");
     maxSizeInHull = edgeLength;
     maxEdgeLengthRatio = -1.0;
@@ -144,7 +144,7 @@ ConcaveHull::setMaximumEdgeLength(double edgeLength)
 void
 ConcaveHull::setMaximumEdgeLengthRatio(double edgeLengthRatio)
 {
-    if (edgeLengthRatio < 0 || edgeLengthRatio > 1)
+    if (!(edgeLengthRatio >= 0 && edgeLengthRatio <= 1))
         throw util::IllegalArgumentException("Edge length ratio must be in range [0,1]");
     maxEdgeLengthRatio = edgeLengthRatio;
     criteriaType = PARAM_EDGE_LENGTH;
