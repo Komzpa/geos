@@ -4,7 +4,12 @@
 #include <tut/tut.hpp>
 // geos
 #include <geos/algorithm/hull/ConcaveHullOfPolygons.h>
+#include <geos/geom/Coordinate.h>
+#include <geos/geom/CoordinateSequence.h>
 #include <geos/geom/Geometry.h>
+#include <geos/geom/GeometryFactory.h>
+#include <geos/geom/LinearRing.h>
+#include <geos/geom/Polygon.h>
 #include <geos/io/WKTReader.h>
 #include <geos/io/WKTWriter.h>
 #include <geos/constants.h>
@@ -211,6 +216,96 @@ void object::test<9>()
         "MULTIPOLYGON (((1 1, 10 3, 19 1, 16 8, 19 7, 19 19, 10 20, 8 17, 1 19, 1 1), (3 4, 5 10, 3 16, 9 14, 14 15, 15 9, 13 5, 3 4)), ((6 10, 7 13, 10 12, 12 13, 13 11, 11 9, 13 8, 9 6, 6 6, 7 8, 6 10)))", 
         0.9, 
         "MULTIPOLYGON (((10 20, 19 19, 19 7, 19 1, 10 3, 1 1, 1 19, 10 20), (13 5, 15 9, 14 15, 9 14, 3 16, 5 10, 3 4, 13 5)), ((7 13, 10 12, 12 13, 13 11, 11 9, 13 8, 9 6, 6 6, 7 8, 6 10, 7 13)))" );    
+}
+
+template<>
+template<>
+void object::test<10>()
+{
+    set_test_name("preserve M values on fill vertices");
+
+    // Bridge vertices keep the ordinates of their source shells.
+    auto input = reader_.read(
+        "MULTIPOLYGON ZM (((0 0 1 10, 2 0 2 20, 2 2 3 30, 0 2 4 40, 0 0 1 10)), "
+        "((6 0 5 50, 8 0 6 60, 8 2 7 70, 6 2 8 80, 6 0 5 50)))");
+    auto fill = ConcaveHullOfPolygons::concaveFillByLengthRatio(input.get(), 1);
+    auto expected = reader_.read("POLYGON ZM ((2 0 2 20, 2 2 3 30, 6 2 8 80, 6 0 5 50, 2 0 2 20))");
+    ensure_equals_geometry_xyzm(fill.get(), expected.get());
+    auto hull = ConcaveHullOfPolygons::concaveHullByLengthRatio(input.get(), 1);
+    expected = reader_.read(
+        "POLYGON ZM ((0 0 1 10, 0 2 4 40, 2 2 3 30, 6 2 8 80, 8 2 7 70, "
+        "8 0 6 60, 6 0 5 50, 2 0 2 20, 0 0 1 10))");
+    ensure_equals_geometry_xyzm(hull.get(), expected.get());
+
+    // A shared vertex with conflicting measures has no unique M.
+    const std::string a = "((0 0 10, 2 0 20, 2 2 30, 0 2 40, 0 0 10))";
+    const std::string b = "((2 2 50, 4 2 60, 4 4 70, 2 4 80, 2 2 50))";
+    auto expectedFill = reader_.read(
+        "MULTIPOLYGON M (((2 0 20, 2 2 NaN, 4 2 60, 2 0 20)), "
+        "((2 4 80, 2 2 NaN, 0 2 40, 2 4 80)))");
+    for (const auto& rings : {a + ", " + b, b + ", " + a}) {
+        input = reader_.read("MULTIPOLYGON M (" + rings + ")");
+        fill = ConcaveHullOfPolygons::concaveFillByLengthRatio(input.get(), 1);
+        ensure_equals_geometry_xyzm(fill.get(), expectedFill.get());
+    }
+
+    // Conflicting measures on a boundary vertex retained in the hull.
+    const std::string c = "((0 0 10, 2 0 20, 2 2 30, 0 4 40, 0 0 10))";
+    const std::string d = "((2 2 50, 10 0 60, 10 4 70, 2 4 80, 2 2 50))";
+    auto expectedConflictHull = reader_.read(
+        "POLYGON M ((0 4 40, 2 4 80, 10 4 70, 10 0 60, 2 2 50, 2 0 20, 0 0 10, 0 4 40))");
+    for (const auto& rings : {c + ", " + d, d + ", " + c}) {
+        hull = ConcaveHullOfPolygons::concaveHullByLength(
+            reader_.read("MULTIPOLYGON M (" + rings + ")").get(), 3);
+        ensure_equals_geometry_xyzm(hull.get(), expectedConflictHull.get());
+    }
+
+    // A closed ring whose closure vertex carries a different M resolves to NaN on fill.
+    input = reader_.read(
+        "MULTIPOLYGON M (((2 2 10, 2 0 20, 0 0 30, 0 2 40, 2 2 90)), "
+        "((4 0 50, 6 0 60, 6 2 70, 4 2 80, 4 0 50)))");
+    fill = ConcaveHullOfPolygons::concaveFillByLengthRatio(input.get(), 1);
+    auto expectedClosedFill = reader_.read(
+        "POLYGON M ((2 0 20, 2 2 NaN, 4 2 80, 4 0 50, 2 0 20))");
+    ensure_equals_geometry_xyzm(fill.get(), expectedClosedFill.get());
+
+    // Outer XY shell with an M-bearing hole must not attach an all-NaN M dimension to fill.
+    const auto* gf = geos::geom::GeometryFactory::getDefaultInstance();
+    auto shellSeq = std::make_unique<geos::geom::CoordinateSequence>(5, false, false);
+    shellSeq->setAt(geos::geom::CoordinateXY(0, 0), 0);
+    shellSeq->setAt(geos::geom::CoordinateXY(10, 0), 1);
+    shellSeq->setAt(geos::geom::CoordinateXY(10, 10), 2);
+    shellSeq->setAt(geos::geom::CoordinateXY(0, 10), 3);
+    shellSeq->setAt(geos::geom::CoordinateXY(0, 0), 4);
+    auto shell = gf->createLinearRing(std::move(shellSeq));
+
+    auto holeSeq = std::make_unique<geos::geom::CoordinateSequence>(5, false, true);
+    holeSeq->setAt(geos::geom::CoordinateXYZM(1, 1, 0, 10), 0);
+    holeSeq->setAt(geos::geom::CoordinateXYZM(2, 1, 0, 20), 1);
+    holeSeq->setAt(geos::geom::CoordinateXYZM(2, 2, 0, 30), 2);
+    holeSeq->setAt(geos::geom::CoordinateXYZM(1, 2, 0, 40), 3);
+    holeSeq->setAt(geos::geom::CoordinateXYZM(1, 1, 0, 10), 4);
+    std::vector<std::unique_ptr<geos::geom::LinearRing>> holes;
+    holes.push_back(gf->createLinearRing(std::move(holeSeq)));
+    auto polyWithHole = gf->createPolygon(std::move(shell), std::move(holes));
+
+    auto secondSeq = std::make_unique<geos::geom::CoordinateSequence>(5, false, false);
+    secondSeq->setAt(geos::geom::CoordinateXY(12, 0), 0);
+    secondSeq->setAt(geos::geom::CoordinateXY(14, 0), 1);
+    secondSeq->setAt(geos::geom::CoordinateXY(14, 10), 2);
+    secondSeq->setAt(geos::geom::CoordinateXY(12, 10), 3);
+    secondSeq->setAt(geos::geom::CoordinateXY(12, 0), 4);
+    auto secondPoly = gf->createPolygon(gf->createLinearRing(std::move(secondSeq)));
+
+    std::vector<std::unique_ptr<geos::geom::Geometry>> mixedParts;
+    mixedParts.push_back(std::move(polyWithHole));
+    mixedParts.push_back(std::move(secondPoly));
+    auto mixedGeom = gf->createMultiPolygon(std::move(mixedParts));
+    ensure(mixedGeom->hasM());
+
+    fill = ConcaveHullOfPolygons::concaveFillByLengthRatio(mixedGeom.get(), 1);
+    ensure(!fill->isEmpty());
+    ensure(!fill->hasM());
 }
 
 } // namespace tut

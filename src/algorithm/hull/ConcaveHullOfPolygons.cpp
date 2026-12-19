@@ -14,7 +14,9 @@
 
 #include <geos/algorithm/hull/ConcaveHullOfPolygons.h>
 #include <geos/algorithm/hull/OuterShellsExtracter.h>
+#include <geos/constants.h>
 #include <geos/geom/Coordinate.h>
+#include <geos/geom/CoordinateSequenceFilter.h>
 #include <geos/geom/Envelope.h>
 #include <geos/geom/Geometry.h>
 #include <geos/geom/GeometryCollection.h>
@@ -28,6 +30,8 @@
 #include <geos/util/IllegalArgumentException.h>
 
 #include "geos/util.h"
+
+#include <unordered_map>
 
 
 using geos::geom::Coordinate;
@@ -46,6 +50,62 @@ using geos::triangulate::tri::Tri;
 namespace geos {
 namespace algorithm { // geos.algorithm
 namespace hull {      // geos.algorithm.hulll
+
+namespace {
+
+// Tri stores XYZ. Each fill vertex comes from an input shell, so a
+// unique measure at that XY can be restored on the fill geometry
+// before unioning with the input polygons.
+class FillMeasures : public geom::CoordinateSequenceFilter {
+    std::unordered_map<geom::CoordinateXY, double, geom::CoordinateXY::HashCode> values;
+
+public:
+    bool
+    empty() const
+    {
+        return values.empty();
+    }
+
+    void
+    filter_ro(const geom::CoordinateSequence& seq, std::size_t i) override
+    {
+        if (!seq.hasM()) {
+            return;
+        }
+        const double m = seq.getM(i);
+        auto [it, inserted] = values.try_emplace(seq.getAt<geom::CoordinateXY>(i), m);
+        if (!inserted && it->second != m) {
+            // Touching shells may disagree. Do not choose by input order.
+            it->second = DoubleNotANumber;
+        }
+    }
+
+    void
+    filter_rw(geom::CoordinateSequence& seq, std::size_t i) override
+    {
+        if (i == 0) {
+            seq.setZM(seq.hasZ(), true);
+        }
+        auto it = values.find(seq.getAt<geom::CoordinateXY>(i));
+        if (it != values.end()) {
+            seq.setM(i, it->second);
+        }
+    }
+
+    bool
+    isDone() const override
+    {
+        return false;
+    }
+
+    bool
+    isGeometryChanged() const override
+    {
+        return true;
+    }
+};
+
+} // anonymous namespace
 
 /* public static */
 std::unique_ptr<Geometry>
@@ -493,6 +553,16 @@ ConcaveHullOfPolygons::createHullGeometry(bool isIncludeInput)
     std::unique_ptr<Geometry> triCoverage = Tri::toGeometry(hullTris, geomFactory);
     //System.out.println(triCoverage);
     std::unique_ptr<Geometry> fillGeometry = CoverageUnion::geomunion(triCoverage.get());
+
+    if (inputPolygons->hasM() && !fillGeometry->isEmpty()) {
+        FillMeasures measures;
+        for (const LinearRing* ring : polygonRings) {
+            ring->apply_ro(measures);
+        }
+        if (!measures.empty()) {
+            fillGeometry->apply_rw(measures);
+        }
+    }
 
     if (! isIncludeInput) {
         return fillGeometry;
