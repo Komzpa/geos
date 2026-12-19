@@ -26,10 +26,15 @@
 #include <geos/precision/GeometryPrecisionReducer.h>
 #include <geos/operation/buffer/BufferOp.h>
 #include <geos/operation/buffer/BufferBuilder.h>
+#include <geos/algorithm/Orientation.h>
 #include <geos/geom/Geometry.h>
 #include <geos/geom/GeometryFactory.h>
+#include <geos/geom/LinearRing.h>
+#include <geos/geom/MultiPolygon.h>
+#include <geos/geom/Polygon.h>
 #include <geos/geom/PrecisionModel.h>
 
+#include <geos/noding/IteratedNoder.h>
 #include <geos/noding/ScaledNoder.h>
 
 #include <geos/noding/snapround/MCIndexSnapRounder.h>
@@ -177,6 +182,69 @@ BufferOp::bufferReducedPrecision()
     throw saveException;
 }
 
+namespace {
+
+// Linear O(V) pre-filter for single-pass floating-point noding artifacts where
+// a rounded split node reverses across an adjacent segment by ~1 ULP.
+bool
+ringHasSuspectNoding(const LinearRing* ring)
+{
+    const CoordinateSequence* cs = ring->getCoordinatesRO();
+    const std::size_t n = cs->size();
+    if (n < 4) {
+        return false;
+    }
+    const std::size_t m = n - 1;
+    for (std::size_t i = 0; i < m; ++i) {
+        const CoordinateXY& p0 = cs->getAt<CoordinateXY>(i);
+        const CoordinateXY& p1 = cs->getAt<CoordinateXY>((i + 1) % m);
+        const CoordinateXY& p2 = cs->getAt<CoordinateXY>((i + 2) % m);
+        const double dx1 = p1.x - p0.x;
+        const double dy1 = p1.y - p0.y;
+        const double dx2 = p2.x - p1.x;
+        const double dy2 = p2.y - p1.y;
+        if (dx1 * dx2 + dy1 * dy2 < 0.0) {
+            if (algorithm::Orientation::index(p0, p1, p2) == algorithm::Orientation::COLLINEAR) {
+                return true;
+            }
+            const double minLenSq = std::min(dx1 * dx1 + dy1 * dy1, dx2 * dx2 + dy2 * dy2);
+            const double scale = std::max({std::abs(p1.x), std::abs(p1.y), 1.0});
+            const double tol = 1e-12 * scale;
+            if (minLenSq <= tol * tol) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool
+hasSuspectNoding(const Geometry& geom)
+{
+    const GeometryTypeId type = geom.getGeometryTypeId();
+    if (type == GEOS_POLYGON) {
+        const auto& poly = static_cast<const Polygon&>(geom);
+        if (ringHasSuspectNoding(poly.getExteriorRing())) {
+            return true;
+        }
+        for (std::size_t i = 0; i < poly.getNumInteriorRing(); ++i) {
+            if (ringHasSuspectNoding(poly.getInteriorRingN(i))) {
+                return true;
+            }
+        }
+    }
+    else if (type == GEOS_MULTIPOLYGON) {
+        for (std::size_t i = 0; i < geom.getNumGeometries(); ++i) {
+            if (hasSuspectNoding(*geom.getGeometryN(i))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 /*private*/
 void
 BufferOp::bufferOriginalPrecision()
@@ -185,7 +253,31 @@ BufferOp::bufferOriginalPrecision()
     bufBuilder.setInvertOrientation(isInvertOrientation);
 
     try {
-        resultGeometry = bufBuilder.buffer(argGeom, distance);
+        auto result = bufBuilder.buffer(argGeom, distance);
+        // Single-sided buffers re-node via OverlayNG/Polygonizer, and fixed-precision
+        // inputs already fall back to bufferFixedPrecision() on TopologyException.
+        if (argGeom->getPrecisionModel()->isFloating() &&
+                !bufParams.isSingleSided() &&
+                bufBuilder.hasInteriorIntersections() &&
+                !result->isEmpty() &&
+                hasSuspectNoding(*result) &&
+                !result->isValid()) {
+            // Single-pass floating-point noding can leave a non-noded
+            // self-intersection when a rounded intersection point drifts onto
+            // another segment; retry with iterated full-precision noding
+            // before falling back to reduced precision.
+            result.reset();
+            IteratedNoder iterNoder(argGeom->getPrecisionModel());
+            BufferBuilder iterBuilder(bufParams);
+            iterBuilder.setInvertOrientation(isInvertOrientation);
+            iterBuilder.setNoder(&iterNoder);
+            result = iterBuilder.buffer(argGeom, distance);
+            if (!result->isEmpty() && !result->isValid()) {
+                saveException = util::TopologyException("BufferOp produced invalid geometry");
+                return;
+            }
+        }
+        resultGeometry = std::move(result);
     }
     catch(const util::TopologyException& ex) {
         // don't propagate the exception - it will be detected by
