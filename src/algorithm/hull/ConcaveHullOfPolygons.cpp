@@ -168,12 +168,17 @@ ConcaveHullOfPolygons::getHull()
 std::unique_ptr<Geometry>
 ConcaveHullOfPolygons::getFill()
 {
-    isTight = true;
     if (inputPolygons->isEmpty()) {
         return createEmptyHull();
     }
-    buildHullTris();
-    return createHullGeometry(false);
+    // Fill always uses a tight boundary, independently of the hull setting.
+    ConcaveHullOfPolygons fill(inputPolygons);
+    fill.maxEdgeLength = maxEdgeLength;
+    fill.maxEdgeLengthRatio = maxEdgeLengthRatio;
+    fill.isHolesAllowed = isHolesAllowed;
+    fill.isTight = true;
+    fill.buildHullTris();
+    return fill.createHullGeometry(false);
 }
 
 /* private */
@@ -187,6 +192,12 @@ ConcaveHullOfPolygons::createEmptyHull()
 void
 ConcaveHullOfPolygons::buildHullTris()
 {
+    hullTris.clear();
+    borderTriQue.clear();
+    borderEdgeMap.clear();
+    triList = {};
+    polygonRings.clear();
+
     OuterShellsExtracter::extractShells(inputPolygons, polygonRings);
     std::unique_ptr<Polygon> frame = createFrame(inputPolygons->getEnvelopeInternal());
     ConstrainedDelaunayTriangulator::triangulatePolygon(frame.get(), triList);

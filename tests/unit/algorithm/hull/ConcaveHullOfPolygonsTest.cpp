@@ -213,4 +213,39 @@ void object::test<9>()
         "MULTIPOLYGON (((10 20, 19 19, 19 7, 19 1, 10 3, 1 1, 1 19, 10 20), (13 5, 15 9, 14 15, 9 14, 3 16, 5 10, 3 4, 13 5)), ((7 13, 10 12, 12 13, 13 11, 11 9, 13 8, 9 6, 6 6, 7 8, 6 10, 7 13)))" );    
 }
 
+template<>
+template<>
+void object::test<10>()
+{
+    set_test_name("repeated getFill and getHull calls remain independent");
+
+    auto input = reader_.read("POLYGON ((1 9, 5 8, 9 9, 4 4, 7 1, 2 1, 1 9))");
+    ConcaveHullOfPolygons hull(input.get());
+    hull.setMaximumEdgeLength(1000);
+    auto expected = reader_.read("POLYGON ((1 9, 9 9, 7 1, 2 1, 1 9))");
+    auto fill = reader_.read("POLYGON EMPTY");
+    ensure_equals_geometry(hull.getFill().get(), fill.get());
+    ensure_equals_geometry(hull.getHull().get(), expected.get());
+    ensure_equals_geometry(hull.getHull().get(), expected.get());
+    hull.setTight(true);
+    ensure_equals_geometry(hull.getFill().get(), fill.get());
+    ensure_equals_geometry(hull.getHull().get(), input.get());
+
+    // Two polygons produce a non-empty bridge and respect subsequent ratio changes.
+    auto twoPolys = reader_.read(
+        "MULTIPOLYGON (((0 0, 2 0, 2 2, 0 2, 0 0)), ((4 0, 6 0, 6 2, 4 2, 4 0)))");
+    ConcaveHullOfPolygons multiHull(twoPolys.get());
+    multiHull.setMaximumEdgeLengthRatio(1.0);
+    auto expectedBridge = reader_.read("POLYGON ((2 0, 2 2, 4 2, 4 0, 2 0))");
+    auto expectedMultiHull = reader_.read(
+        "POLYGON ((0 0, 0 2, 2 2, 4 2, 6 2, 6 0, 4 0, 2 0, 0 0))");
+    ensure_equals_geometry(multiHull.getFill().get(), expectedBridge.get());
+    ensure_equals_geometry(multiHull.getHull().get(), expectedMultiHull.get());
+    ensure_equals_geometry(multiHull.getHull().get(), expectedMultiHull.get());
+    multiHull.setMaximumEdgeLengthRatio(0.0);
+    ensure_equals_geometry(multiHull.getHull().get(), twoPolys.get());
+    multiHull.setMaximumEdgeLengthRatio(1.0);
+    ensure_equals_geometry(multiHull.getHull().get(), expectedMultiHull.get());
+}
+
 } // namespace tut
