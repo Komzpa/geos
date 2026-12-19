@@ -728,5 +728,44 @@ void object::test<35>()
     ensure_equals(static_cast<const Polygon*>(buffered.get())->getNumInteriorRing(), 0u);
 }
 
+// https://trac.osgeo.org/postgis/ticket/6149
+template<>
+template<>
+void object::test<36>()
+{
+    set_test_name("mitre buffer remains valid when floating-point noding needs iteration");
+
+    auto minimal = wktreader.read(
+        "POLYGON ((412296.71017229464 3756111.8093616399, "
+        "412346.30981545645 3756094.917046594, "
+        "412298.91675710306 3756095.3212517826, "
+        "412298.9213520831 3756095.2999999998, "
+        "412296.79031482688 3756095.2999999998, "
+        "412296.71017229464 3756111.8093616399))");
+
+    BufferParameters paramsMitre;
+    paramsMitre.setJoinStyle(BufferParameters::JOIN_MITRE);
+    paramsMitre.setMitreLimit(2.0);
+
+    auto resMinimal = BufferOp::bufferOp(minimal.get(), 2.0, paramsMitre);
+    checkValidPolygon(*resMinimal);
+    // Distinguish IteratedNoder retry from the reduced-precision fallback,
+    // which snaps the mitre vertex to 412350.48467.
+    ensure_equals("Mitre X", resMinimal->getEnvelopeInternal()->getMaxX(), 412350.48466828547, 1e-7);
+
+    auto geom = wktreader.read(
+        "MULTIPOLYGON (((412296.71017229463905096 3756111.80936163989827037, "
+        "412346.39029745210427791 3756111.41585569828748703, "
+        "412346.30981545645045117 3756094.91704659396782517, "
+        "412298.91675710305571556 3756095.32125178258866072, "
+        "412298.92135208309628069 3756095.29999999981373549, "
+        "412296.790314826881513 3756095.29999999981373549, "
+        "412296.71017229463905096 3756111.80936163989827037)))");
+
+    auto result = BufferOp::bufferOp(geom.get(), 2.0, paramsMitre);
+    checkValidPolygon(*result);
+    ensure_equals("Full geom area", result->getArea(), 1098.1555679814096, 1e-6);
+    ensure_equals("Full geom MaxX", result->getEnvelopeInternal()->getMaxX(), 412348.4, 1e-7);
+}
 
 } // namespace tut
