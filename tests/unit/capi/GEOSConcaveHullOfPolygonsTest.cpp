@@ -3,6 +3,7 @@
 // geos
 #include <geos_c.h>
 // std
+#include <limits>
 
 #include "capi_test_utils.h"
 
@@ -81,6 +82,21 @@ void object::test<4>()
     input_ = fromWKT("POLYGON((0 0, 0 0, 0 0))");
     result_ = GEOSConcaveHullOfPolygons(input_, 0.7, false, false);
     ensure(GEOSisEmpty(result_));
+}
+
+
+template<>
+template<>
+void object::test<5>()
+{
+    set_test_name("NaN length ratio");
+    useContext();
+
+    input_ = fromWKT("MULTIPOLYGON (((0 0, 1 0, 1 1, 0 0)))");
+    const double nanVal = std::numeric_limits<double>::quiet_NaN();
+
+    result_ = GEOSConcaveHullOfPolygons_r(ctxt_, input_, nanVal, 0, 0);
+    ensure(result_ == nullptr);
 }
 
 

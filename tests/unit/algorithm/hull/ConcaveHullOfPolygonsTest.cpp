@@ -2,11 +2,13 @@
 // Test Suite for geos::algorithm::hull::ConcaveHull
 
 #include <tut/tut.hpp>
+#include <tut/tut_macros.hpp>
 // geos
 #include <geos/algorithm/hull/ConcaveHullOfPolygons.h>
 #include <geos/geom/Geometry.h>
 #include <geos/io/WKTReader.h>
 #include <geos/io/WKTWriter.h>
+#include <geos/util/IllegalArgumentException.h>
 #include <geos/constants.h>
 #include <utility.h>
 // std
@@ -211,6 +213,22 @@ void object::test<9>()
         "MULTIPOLYGON (((1 1, 10 3, 19 1, 16 8, 19 7, 19 19, 10 20, 8 17, 1 19, 1 1), (3 4, 5 10, 3 16, 9 14, 14 15, 15 9, 13 5, 3 4)), ((6 10, 7 13, 10 12, 12 13, 13 11, 11 9, 13 8, 9 6, 6 6, 7 8, 6 10)))", 
         0.9, 
         "MULTIPOLYGON (((10 20, 19 19, 19 7, 19 1, 10 3, 1 1, 1 19, 10 20), (13 5, 15 9, 14 15, 9 14, 3 16, 5 10, 3 4, 13 5)), ((7 13, 10 12, 12 13, 13 11, 11 9, 13 8, 9 6, 6 6, 7 8, 6 10, 7 13)))" );    
+}
+
+template<>
+template<>
+void object::test<10>()
+{
+    set_test_name("Reject NaN edge lengths and ratios");
+    auto input = reader_.read("POLYGON ((0 0, 1 0, 1 1, 0 0))");
+    ConcaveHullOfPolygons polygons(input.get());
+    const double nanVal = geos::DoubleNotANumber;
+    const double infVal = geos::DoubleInfinity;
+    ensure_THROW(polygons.setMaximumEdgeLength(nanVal), geos::util::IllegalArgumentException);
+    ensure_THROW(polygons.setMaximumEdgeLengthRatio(nanVal), geos::util::IllegalArgumentException);
+    ensure_THROW(polygons.setMaximumEdgeLengthRatio(infVal), geos::util::IllegalArgumentException);
+    polygons.setMaximumEdgeLength(infVal);
+    ensure_equals_geometry(input.get(), polygons.getHull().get());
 }
 
 } // namespace tut
