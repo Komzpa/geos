@@ -4,19 +4,22 @@
 - New things:
   - Add DirectedHausdorffDistance and C API GEOSDirectedHausdorffDistance /
     GEOSSymmetricHausdorffDistance (Martin Davis, Jeroen Bloemscheer, Dan Baston)
+  - Expose code revision: GEOS_REVISION, GEOSrevision, geos-config --revision
+    (GH-1446 Sandro Santilli)
+  - GEOSisSimpleWithParams (GH-1543 Sandro Santilli)
+
+- Breaking Changes:
+  - CMake 3.22.1 or later is required (GH-1641, Mike Taves)
 
 - Fixes/Improvements:
+  - RectangleIntersection: retain line segments along the clipping boundary in
+    GEOSClipByRect (GH-1666, Trac #1056)
   - Curve overlay robustness improvements (GH-1513, Dan Baston)
   - GeometrySplitter: Allow splitting a MultiSurface (GH-1520, Dan Baston)
   - GEOSGridIntersectionFractions: Set cells outside geometry bounding box to zero (GH-1532, Dan Baston)
   - GEOSisSimpleDetail returns locations with input SRID (Sandro Santilli)
   - CircularString: clear cached arcs when coordinates change (Alejandro Pacheco)
   - Faster reading and writing of hex WKB (GH-1600; Parker Loflin, Dan Baston)
-
-- New things:
-  - Expose code revision: GEOS_REVISION, GEOSrevision, geos-config --revision
-    (GH-1446 Sandro Santilli)
-  - GEOSisSimpleWithParams (GH-1543 Sandro Santilli)
 
 ## Changes in 3.15.0
 2026-09-01

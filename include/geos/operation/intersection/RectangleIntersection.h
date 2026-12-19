@@ -125,11 +125,13 @@ private:
 
     void clip_linestring(const geom::LineString* g,
                          RectangleIntersectionBuilder& parts,
-                         const Rectangle& rect);
+                         const Rectangle& rect,
+                         bool keep_boundary);
 
     void clip_multilinestring(const geom::MultiLineString* g,
                               RectangleIntersectionBuilder& parts,
-                              const Rectangle& rect);
+                              const Rectangle& rect,
+                              bool keep_boundary);
 
     void clip_polygon(const geom::Polygon* g,
                       RectangleIntersectionBuilder& parts,
@@ -164,7 +166,8 @@ private:
      */
     bool clip_linestring_parts(const geom::LineString* gi,
                                RectangleIntersectionBuilder& parts,
-                               const Rectangle& rect);
+                               const Rectangle& rect,
+                               bool keep_boundary);
 
 }; // class RectangleIntersection
 
