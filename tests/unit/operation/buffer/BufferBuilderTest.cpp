@@ -124,5 +124,47 @@ void object::test<1>
     }
 }
 
+template<>
+template<>
+void object::test<2>()
+{
+    set_test_name("Preserve disconnected buffers inside singleton collections");
+
+    auto points = wktreader.read("MULTIPOINT ((0 0), (10 0))");
+    auto expected = points->buffer(1);
+    ensure_equals(expected->getNumGeometries(), 2u);
+    auto nested = wktreader.read("GEOMETRYCOLLECTION (GEOMETRYCOLLECTION (MULTIPOINT ((0 0), (10 0))))");
+    auto result = nested->buffer(1);
+    ensure_equals(result->getNumGeometries(), 2u);
+    ensure(result->equals(expected.get()));
+}
+
+template<>
+template<>
+void object::test<3>()
+{
+    set_test_name("Preserve disconnected single-sided buffers inside singleton collections");
+
+    using geos::operation::buffer::BufferBuilder;
+    using geos::operation::buffer::BufferParameters;
+
+    auto lines = wktreader.read("MULTILINESTRING ((0 0, 2 0), (10 0, 14 0))");
+    auto nested = wktreader.read("GEOMETRYCOLLECTION (MULTILINESTRING ((0 0, 2 0), (10 0, 14 0)))");
+
+    BufferParameters bp;
+    bp.setSingleSided(true);
+
+    for (double dist : {1.0, -1.0}) {
+        BufferBuilder expectedBuilder(bp);
+        auto expected = expectedBuilder.buffer(lines.get(), dist);
+        ensure_equals(expected->getNumGeometries(), 2u);
+
+        BufferBuilder actualBuilder(bp);
+        auto actual = actualBuilder.buffer(nested.get(), dist);
+        ensure_equals(actual->getNumGeometries(), 2u);
+        ensure(actual->equals(expected.get()));
+    }
+}
+
 } // namespace tut
 

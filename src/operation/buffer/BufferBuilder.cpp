@@ -96,6 +96,15 @@ convertSegStrings(const GeometryFactory* fact, Iterator it, Iterator et)
     return fact->buildGeometry(lines.begin(), lines.end());
 }
 
+const Geometry*
+unwrapSingletonCollection(const Geometry* g)
+{
+    while (g->isCollection() && g->getNumGeometries() == 1) {
+        g = g->getGeometryN(0);
+    }
+    return g;
+}
+
 }
 
 namespace geos {
@@ -383,24 +392,26 @@ std::unique_ptr<Geometry>
 BufferBuilder::buffer(const Geometry* g, double distance)
 // throw(GEOSException *)
 {
+    const Geometry* unwrapped = unwrapSingletonCollection(g);
+
     // Single-sided buffer only works on single geometries
     // so we'll need to do it individually and then union
     // the result
-    if ( bufParams.isSingleSided() && g->getNumGeometries() > 1 )
+    if (bufParams.isSingleSided() && unwrapped->getNumGeometries() > 1)
     {
         std::vector< std::unique_ptr<Geometry> > geoms_to_delete;
-        for ( size_t i=0, n=g->getNumGeometries(); i<n; ++i )
+        for (size_t i = 0, n = unwrapped->getNumGeometries(); i < n; ++i)
         {
             // BufferBuilder class cannot be reused, so
             // we create a new one for each subgeom
             BufferBuilder subbuilder(bufParams);
-            const Geometry *subgeom = g->getGeometryN(i);
+            const Geometry* subgeom = unwrapped->getGeometryN(i);
             std::unique_ptr<Geometry> subbuf = subbuilder.buffer(subgeom, distance);
-            geoms_to_delete.push_back( std::move(subbuf) );
+            geoms_to_delete.push_back(std::move(subbuf));
         }
         std::vector< Geometry* > geoms;
-        for ( size_t i=0, n=geoms_to_delete.size(); i<n; ++i )
-            geoms.push_back( geoms_to_delete[i].get() );
+        for (size_t i = 0, n = geoms_to_delete.size(); i < n; ++i)
+            geoms.push_back(geoms_to_delete[i].get());
         return operation::geounion::UnaryUnionOp::Union(geoms);
     }
 
@@ -502,11 +513,11 @@ BufferBuilder::buffer(const Geometry* g, double distance)
 
         //  Heuristic to remove artifacts caused by topology robustness problems
         //  or buffer curve generation anomalies.
-        //  Uses fact that for distance > 0 single-element inputs must create single element buffers.
+        //  For distance > 0, a single connected input produces a connected buffer.
         //  This does not hold if distance <= 0;
         //  distance = 0 can create multipolygon results due to topology collapse,
         //  and distance < 0 may erode polygons so they are disconnected.
-        if (distance > 0 && g->getNumGeometries() == 1 && resultPolyList.size() > 1) {
+        if (distance > 0 && resultPolyList.size() > 1 && !unwrapped->isCollection()) {
             keepLargestArea(resultPolyList);
         }
 
