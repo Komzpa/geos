@@ -12,6 +12,8 @@
   - CMake 3.22.1 or later is required (GH-1641, Mike Taves)
 
 - Fixes/Improvements:
+  - RectangleIntersection: retain line segments along the clipping boundary in
+    GEOSClipByRect (GH-1666, Trac #1056)
   - Curve overlay robustness improvements (GH-1513, Dan Baston)
   - GeometrySplitter: Allow splitting a MultiSurface (GH-1520, Dan Baston)
   - GEOSGridIntersectionFractions: Set cells outside geometry bounding box to zero (GH-1532, Dan Baston)
