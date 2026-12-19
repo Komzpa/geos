@@ -451,4 +451,17 @@ void object::test<34>() {
     );
 }
 
+// Disjoint sub-ULP off-line inputs must not report distance within 0.0 regardless of vertex order
+template<>
+template<>
+void object::test<35>() {
+    set_test_name("sub-ULP off-line distanceWithin(0) consistency");
+
+    testGEOSDistanceWithin("LINESTRING (2 0, 0 1)", "POINT (0.2 0.9)", 0.0, 0);
+    testGEOSDistanceWithin("LINESTRING (0 1, 2 0)", "POINT (0.2 0.9)", 0.0, 0);
+    testGEOSDistanceWithin("LINESTRING (1 0, 0 2)", "POINT (0.9 0.2)", 0.0, 0);
+    testGEOSDistanceWithin("LINESTRING (0 2, 1 0)", "POINT (0.9 0.2)", 0.0, 0);
+    testGEOSDistanceWithin("LINESTRING (2 0, 0 1)", "LINESTRING (0.2 0.9, 0.2 2)", 0.0, 0);
+}
+
 } // namespace tut

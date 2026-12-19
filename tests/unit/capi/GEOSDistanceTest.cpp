@@ -200,5 +200,84 @@ void object::test<7>()
     ensure_equals(dist, 5.0);
 }
 
+// Endpoint-order symmetry and exact FMA-Shewchuk perpendicular distance on sub-ULP off-line inputs
+// (GH-968, PostGIS #5563, TestOverlayPLPrec)
+template<>
+template<>
+void object::test<8>()
+{
+    set_test_name("near-collinear point/segment and segment/segment distance symmetry");
+
+    auto checkSymDist = [&](const char* wktA1, const char* wktA2, const char* wktB, double expected) {
+        GEOSGeometry* a1 = fromWKT(wktA1);
+        GEOSGeometry* a2 = fromWKT(wktA2);
+        GEOSGeometry* b = fromWKT(wktB);
+        double d1 = -1.0, d2 = -1.0;
+        ensure_equals(GEOSDistance(a1, b, &d1), 1);
+        ensure_equals(GEOSDistance(a2, b, &d2), 1);
+        ensure_equals(d1, d2);
+        ensure(d1 > 0.0);
+        ensure_distance(d1, expected, expected * 1e-12);
+        GEOSGeom_destroy(a1);
+        GEOSGeom_destroy(a2);
+        GEOSGeom_destroy(b);
+    };
+
+    auto checkExactCoordsSym = [&](double ax, double ay, double bx, double by,
+                                   double cx, double cy, double expected) {
+        GEOSCoordSequence* sa1 = GEOSCoordSeq_create(2, 2);
+        GEOSCoordSequence* sa2 = GEOSCoordSeq_create(2, 2);
+        GEOSCoordSequence* sc = GEOSCoordSeq_create(1, 2);
+        GEOSCoordSeq_setXY(sa1, 0, ax, ay);
+        GEOSCoordSeq_setXY(sa1, 1, bx, by);
+        GEOSCoordSeq_setXY(sa2, 0, bx, by);
+        GEOSCoordSeq_setXY(sa2, 1, ax, ay);
+        GEOSCoordSeq_setXY(sc, 0, cx, cy);
+        GEOSGeometry* g1 = GEOSGeom_createLineString(sa1);
+        GEOSGeometry* g2 = GEOSGeom_createLineString(sa2);
+        GEOSGeometry* gp = GEOSGeom_createPoint(sc);
+        double d1 = -1.0, d2 = -1.0;
+        ensure_equals(GEOSDistance(g1, gp, &d1), 1);
+        ensure_equals(GEOSDistance(g2, gp, &d2), 1);
+        ensure_equals(d1, d2);
+        ensure(d1 > 0.0);
+        ensure_distance(d1, expected, expected * 1e-12);
+        GEOSGeom_destroy(g1);
+        GEOSGeom_destroy(g2);
+        GEOSGeom_destroy(gp);
+    };
+
+    // PostGIS #5563: (0.2, 0.9) is 2.482534153247273e-17 off (2 0, 0 1)
+    checkSymDist("LINESTRING (2 0, 0 1)", "LINESTRING (0 1, 2 0)",
+                 "POINT (0.2 0.9)", 2.482534153247273e-17);
+    // GEOS #968: (0.9, 0.2) is 2.482534153247273e-17 off (1 0, 0 2)
+    checkSymDist("LINESTRING (1 0, 0 2)", "LINESTRING (0 2, 1 0)",
+                 "POINT (0.9 0.2)", 2.482534153247273e-17);
+    // Segment-to-segment touching at sub-ULP offset
+    checkSymDist("LINESTRING (2 0, 0 1)", "LINESTRING (0 1, 2 0)",
+                 "LINESTRING (0.2 0.9, 0.2 2)", 2.482534153247273e-17);
+    // Large-coordinate cancellation (TestOverlayPLPrec)
+    checkSymDist("LINESTRING (-123456789 -40, 381039468754763 123456789)",
+                 "LINESTRING (381039468754763 123456789, -123456789 -40)",
+                 "POINT (0 0)", 2.6243991974585954e-15);
+
+    // >106-bit cancellation (fails 2x and loses symmetry under 106-bit DD)
+    checkExactCoordsSym(0x1p-120, 0x1p-120, 2.0, 2.0 + 0x1p-51,
+                        1.0, 1.0 + 0x1p-52, 5.9060314094446505e-53);
+    // 400-bit exponent gap (rounds off to 0.0 under 106-bit DD)
+    checkExactCoordsSym(1.0, 1.0, -0x1p-400, -0x1p-400,
+                        0x1p-400, 3.0 * 0x1p-400, 5.4766720075163e-121);
+    // Extreme scales
+    checkExactCoordsSym(0.0, 0.0, 1e200, 1e200, 1e200, 0.0, 1e200 / std::sqrt(2.0));
+    checkExactCoordsSym(0.0, 0.0, 1e-200, 1e-200, 1e-200, 0.0, 1e-200 / std::sqrt(2.0));
+
+    // Truly collinear diagonal must remain exact 0.0
+    geom1_ = fromWKT("LINESTRING (7 7, 1000000 1000000)");
+    geom2_ = fromWKT("POINT (999999.9999999997 999999.9999999997)");
+    double d0 = -1.0;
+    ensure_equals(GEOSDistance(geom1_, geom2_, &d0), 1);
+    ensure_equals(d0, 0.0);
+}
+
 } // namespace tut
 
