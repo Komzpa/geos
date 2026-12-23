@@ -12,6 +12,7 @@
 // std
 #include <string>
 #include <memory>
+#include <vector>
 
 using geos::algorithm::hull::ConcaveHullOfPolygons;
 using geos::io::WKTReader;
@@ -211,6 +212,78 @@ void object::test<9>()
         "MULTIPOLYGON (((1 1, 10 3, 19 1, 16 8, 19 7, 19 19, 10 20, 8 17, 1 19, 1 1), (3 4, 5 10, 3 16, 9 14, 14 15, 15 9, 13 5, 3 4)), ((6 10, 7 13, 10 12, 12 13, 13 11, 11 9, 13 8, 9 6, 6 6, 7 8, 6 10)))", 
         0.9, 
         "MULTIPOLYGON (((10 20, 19 19, 19 7, 19 1, 10 3, 1 1, 1 19, 10 20), (13 5, 15 9, 14 15, 9 14, 3 16, 5 10, 3 4, 13 5)), ((7 13, 10 12, 12 13, 13 11, 11 9, 13 8, 9 6, 6 6, 7 8, 6 10, 7 13)))" );    
+}
+
+template<>
+template<>
+void object::test<10>()
+{
+    set_test_name("repeated getFill and getHull calls remain independent");
+
+    auto input = reader_.read("POLYGON ((1 9, 5 8, 9 9, 4 4, 7 1, 2 1, 1 9))");
+    ConcaveHullOfPolygons hull(input.get());
+    hull.setMaximumEdgeLength(1000);
+    auto expected = reader_.read("POLYGON ((1 9, 9 9, 7 1, 2 1, 1 9))");
+    auto empty = reader_.read("POLYGON EMPTY");
+    ensure_equals_geometry(empty.get(), hull.getFill().get());
+    ensure_equals_geometry(expected.get(), hull.getHull().get());
+    ensure_equals_geometry(expected.get(), hull.getHull().get());
+    hull.setTight(true);
+    ensure_equals_geometry(empty.get(), hull.getFill().get());
+    ensure_equals_geometry(input.get(), hull.getHull().get());
+
+    // Two polygons exercise non-empty absolute-length and ratio fills across mode switches.
+    auto twoPolys = reader_.read(
+        "MULTIPOLYGON (((0 0, 2 0, 2 2, 0 2, 0 0)), ((4 0, 6 0, 6 2, 4 2, 4 0)))");
+    ConcaveHullOfPolygons multiHull(twoPolys.get());
+    auto expectedBridge = reader_.read("POLYGON ((2 0, 2 2, 4 2, 4 0, 2 0))");
+    auto expectedMultiHull = reader_.read(
+        "POLYGON ((0 0, 0 2, 2 2, 4 2, 6 2, 6 0, 4 0, 2 0, 0 0))");
+    multiHull.setMaximumEdgeLength(3.0);
+    ensure_equals_geometry(expectedBridge.get(), multiHull.getFill().get());
+    ensure_equals_geometry(expectedBridge.get(), multiHull.getFill().get());
+    multiHull.setMaximumEdgeLength(1.0);
+    ensure_equals_geometry(empty.get(), multiHull.getFill().get());
+    multiHull.setMaximumEdgeLengthRatio(1.0);
+    ensure_equals_geometry(expectedBridge.get(), multiHull.getFill().get());
+    ensure_equals_geometry(expectedMultiHull.get(), multiHull.getHull().get());
+    multiHull.setMaximumEdgeLengthRatio(0.0);
+    ensure_equals_geometry(twoPolys.get(), multiHull.getHull().get());
+    multiHull.setMaximumEdgeLength(3.0);
+    ensure_equals_geometry(expectedBridge.get(), multiHull.getFill().get());
+
+    // Fill respects isHolesAllowed.
+    auto ringPolys = reader_.read(
+        "MULTIPOLYGON (((1 9, 5 9, 5 7, 3 7, 3 5, 1 5, 1 9)),"
+        " ((1 4, 3 4, 3 2, 5 2, 5 0, 1 0, 1 4)),"
+        " ((6 9, 8 9, 9 5, 8 0, 6 0, 6 2, 8 5, 6 7, 6 9)))");
+    ConcaveHullOfPolygons holeHull(ringPolys.get());
+    holeHull.setMaximumEdgeLength(2.5);
+    auto fillNoHoles = reader_.read(
+        "POLYGON ((5 0, 5 2, 3 2, 3 4, 1 4, 1 5, 3 5, 3 7, 5 7, 5 9, 6 9, 6 7, 8 5, 6 2, 6 0, 5 0))");
+    auto fillWithHoles = reader_.read(
+        "MULTIPOLYGON (((5 0, 5 2, 6 2, 6 0, 5 0)), ((6 9, 6 7, 5 7, 5 9, 6 9)), ((3 4, 1 4, 1 5, 3 5, 3 4)))");
+    ensure_equals_geometry(fillNoHoles.get(), holeHull.getFill().get());
+    holeHull.setHolesAllowed(true);
+    ensure_equals_geometry(fillWithHoles.get(), holeHull.getFill().get());
+    holeHull.setHolesAllowed(false);
+    ensure_equals_geometry(fillNoHoles.get(), holeHull.getFill().get());
+
+    // Repeated calls with holes enabled must not depend on triangle allocation addresses.
+    auto fourPolys = reader_.read(
+        "MULTIPOLYGON (((0 1, -4 5, 4 5, 0 1)), ((0 -1, 4 -5, -4 -5, 0 -1)),"
+        " ((-3 0, -5 -4, -5 4, -3 0)), ((4 0, 5 4, 5 -4, 4 0)))");
+    ConcaveHullOfPolygons seedHull(fourPolys.get());
+    seedHull.setMaximumEdgeLength(2.1);
+    seedHull.setHolesAllowed(true);
+    std::vector<std::unique_ptr<Geometry>> fills;
+    std::vector<std::unique_ptr<Geometry>> hulls;
+    for (int i = 0; i < 10; ++i) {
+        fills.push_back(seedHull.getFill());
+        hulls.push_back(seedHull.getHull());
+        ensure_equals_geometry(fills.front().get(), fills.back().get());
+        ensure_equals_geometry(hulls.front().get(), hulls.back().get());
+    }
 }
 
 } // namespace tut
