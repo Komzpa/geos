@@ -114,6 +114,31 @@ void object::test<3>()
         "POLYGON ((100 100, 100 200, 100 300, 150 250, 200 300, 200 200, 200 100, 150 50, 100 100))" );
     checkHull(wkt, 1000,
         "POLYGON ((100 100, 100 200, 100 300, 200 300, 200 200, 200 100, 150 50, 100 100))" );
+
+    // Bridge vertices keep the ordinates of their source shells.
+    auto input = reader_.read(
+        "MULTIPOLYGON ZM (((0 0 1 10, 2 0 2 20, 2 2 3 30, 0 2 4 40, 0 0 1 10)), "
+        "((6 0 5 50, 8 0 6 60, 8 2 7 70, 6 2 8 80, 6 0 5 50)))");
+    auto fill = ConcaveHullOfPolygons::concaveFillByLengthRatio(input.get(), 1);
+    auto expected = reader_.read("POLYGON ZM ((2 0 2 20, 2 2 3 30, 6 2 8 80, 6 0 5 50, 2 0 2 20))");
+    ensure_equals_geometry_xyzm(fill.get(), expected.get());
+    auto hull = ConcaveHullOfPolygons::concaveHullByLengthRatio(input.get(), 1);
+    expected = reader_.read(
+        "POLYGON ZM ((0 0 1 10, 0 2 4 40, 2 2 3 30, 6 2 8 80, 8 2 7 70, "
+        "8 0 6 60, 6 0 5 50, 2 0 2 20, 0 0 1 10))");
+    ensure_equals_geometry_xyzm(hull.get(), expected.get());
+
+    // A shared vertex with conflicting measures has no unique M.
+    const std::string a = "((0 0 10, 2 0 20, 2 2 30, 0 2 40, 0 0 10))";
+    const std::string b = "((2 2 50, 4 2 60, 4 4 70, 2 4 80, 2 2 50))";
+    expected = reader_.read(
+        "MULTIPOLYGON M (((2 0 20, 2 2 NaN, 4 2 60, 2 0 20)), "
+        "((2 4 80, 2 2 NaN, 0 2 40, 2 4 80)))");
+    for (const auto& rings : {a + ", " + b, b + ", " + a}) {
+        input = reader_.read("MULTIPOLYGON M (" + rings + ")");
+        fill = ConcaveHullOfPolygons::concaveFillByLengthRatio(input.get(), 1);
+        ensure_equals_geometry_xyzm(fill.get(), expected.get());
+    }
 }
 
 //
