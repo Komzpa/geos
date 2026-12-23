@@ -6,12 +6,19 @@
 #include <utility.h>
 
 // geos
+#include <geos/constants.h>
 #include <geos/geom/CoordinateSequence.h>
 #include <geos/geom/Geometry.h>
 #include <geos/io/WKTReader.h>
 // #include <geos/io/WKTWriter.h>
+#include <geos/triangulate/polygon/PolygonEarClipper.h>
 #include <geos/triangulate/polygon/PolygonTriangulator.h>
+#include <geos/triangulate/tri/TriList.h>
 #include <geos/util.h>
+#include <geos/util/GEOSException.h>
+#include <geos/util/Interrupt.h>
+
+#include <cmath>
 
 using geos::triangulate::polygon::PolygonTriangulator;
 using geos::geom::CoordinateSequence;
@@ -278,5 +285,56 @@ void object::test<17>()
     );
 }
 
+
+template<>
+template<>
+void object::test<18>()
+{
+    set_test_name("interrupt ear clipping");
+
+    constexpr std::size_t n = 1010;
+    CoordinateSequence seq;
+    seq.reserve(n + 1);
+    for (std::size_t i = 0; i < n; i++) {
+        double angle = -2.0 * geos::MATH_PI * static_cast<double>(i) / static_cast<double>(n);
+        seq.add(std::cos(angle), std::sin(angle));
+    }
+    seq.closeRing();
+
+    struct InterruptGuard {
+        InterruptGuard(geos::util::CurrentThreadInterrupt::ThreadCallback* cb, void* data) {
+            geos::util::CurrentThreadInterrupt::registerCallback(cb, data);
+        }
+        ~InterruptGuard() {
+            geos::util::CurrentThreadInterrupt::registerCallback(nullptr, nullptr);
+        }
+    };
+
+    geos::triangulate::tri::TriList<geos::triangulate::tri::Tri> triList;
+    int checks = 0;
+    bool interrupted = false;
+    {
+        InterruptGuard guard([](void* data) {
+            // Allow the first iteration check and interrupt at iteration 1000.
+            return static_cast<int>(++*static_cast<int*>(data) >= 2);
+        }, &checks);
+
+        try {
+            geos::triangulate::polygon::PolygonEarClipper::triangulate(seq, triList);
+        }
+        catch (const geos::util::GEOSException& e) {
+            ensure_equals(std::string(e.what()), std::string("InterruptedException: Interrupted!"));
+            interrupted = true;
+        }
+    }
+
+    ensure("ear clipping was not interrupted", interrupted);
+    ensure_equals(checks, 2);
+    ensure_equals(triList.size(), std::size_t{1000});
+
+    geos::triangulate::tri::TriList<geos::triangulate::tri::Tri> completed;
+    geos::triangulate::polygon::PolygonEarClipper::triangulate(seq, completed);
+    ensure_equals(completed.size(), n - 2);
+}
 
 } // namespace tut

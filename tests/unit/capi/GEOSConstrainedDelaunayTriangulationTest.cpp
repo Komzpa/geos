@@ -105,5 +105,29 @@ void object::test<5>()
     ensure(!GEOSHasM(result_));
 }
 
+template<>
+template<>
+void object::test<6>()
+{
+    set_test_name("interrupt constrained triangulation in Delaunay improver");
+    useContext();
+
+    // A square takes 2 ear-clipper iterations (check #1), so check #2 is in TriDelaunayImprover.
+    input_ = fromWKT("POLYGON ((0 0, 10 0, 10 10, 0 10, 0 0))");
+    ensure(input_);
+
+    int checks = 0;
+    GEOSContext_setInterruptCallback_r(ctxt_, [](void* data) {
+        return static_cast<int>(++*static_cast<int*>(data) >= 2);
+    }, &checks);
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    GEOSContext_setInterruptCallback_r(ctxt_, nullptr, nullptr);
+    ensure("triangulation was not interrupted", result_ == nullptr);
+    ensure_equals(checks, 2);
+
+    result_ = GEOSConstrainedDelaunayTriangulation_r(ctxt_, input_);
+    ensure(result_);
+}
+
 } // namespace tut
 
