@@ -2,11 +2,13 @@
 // Test Suite for geos::algorithm::hull::ConcaveHull
 
 #include <tut/tut.hpp>
+#include <tut/tut_macros.hpp>
 // geos
 #include <geos/algorithm/hull/ConcaveHull.h>
 #include <geos/geom/Geometry.h>
 #include <geos/io/WKTReader.h>
 #include <geos/io/WKTWriter.h>
+#include <geos/util/IllegalArgumentException.h>
 #include <geos/constants.h>
 #include <utility.h>
 // std
@@ -318,6 +320,24 @@ void object::test<21>()
 {
     checkHullByLengthRatio("MULTIPOINT ((584245.72096874 7549593.72686167), (584251.71398371 7549594.01629478), (584242.72446125 7549593.58214511), (584230.73978847 7549592.9760418), (584233.73581213 7549593.13045099), (584236.7318358 7549593.28486019), (584239.72795377 7549593.43742855), (584227.74314188 7549592.83423486))", 
        0.75, "POLYGON ((584227.74314188 7549592.83423486, 584239.72795377 7549593.43742855, 584242.72446125 7549593.58214511, 584245.72096874 7549593.72686167, 584251.71398371 7549594.01629478, 584230.73978847 7549592.9760418, 584227.74314188 7549592.83423486))" );
+}
+
+
+template<>
+template<>
+void object::test<22>()
+{
+    set_test_name("Reject NaN edge lengths and ratios");
+    auto input = reader_.read("MULTIPOINT ((0 0), (1 0), (1 1), (0 1), (0.5 0.5))");
+    ConcaveHull hull(input.get());
+    const double nanVal = geos::DoubleNotANumber;
+    const double infVal = geos::DoubleInfinity;
+    ensure_THROW(hull.setMaximumEdgeLength(nanVal), geos::util::IllegalArgumentException);
+    ensure_THROW(hull.setMaximumEdgeLengthRatio(nanVal), geos::util::IllegalArgumentException);
+    ensure_THROW(hull.setMaximumEdgeLengthRatio(infVal), geos::util::IllegalArgumentException);
+    hull.setMaximumEdgeLength(infVal);
+    auto expected = input->convexHull();
+    ensure_equals_geometry(expected.get(), hull.getHull().get());
 }
 
 
