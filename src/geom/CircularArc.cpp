@@ -17,7 +17,6 @@
 #include <geos/algorithm/CurveToLineParams.h>
 #include <geos/geom/CircularArc.h>
 #include <geos/geom/Envelope.h>
-#include <geos/triangulate/quadedge/TrianglePredicate.h>
 #include <sstream>
 
 using geos::algorithm::CircularArcs;
@@ -195,21 +194,7 @@ CircularArc::containsAngle(double theta) const
 bool
 CircularArc::containsPoint(const CoordinateXY& q) const
 {
-    if (q == p0() || q == p1() || q == p2()) {
-        return true;
-    }
-
-    //auto dist = std::abs(q.distance(getCenter()) - getRadius());
-
-    //if (dist > 1e-8) {
-    //    return false;
-    //}
-
-    if (triangulate::quadedge::TrianglePredicate::isInCircleRobust(p0(), p1(), p2(), q) != geom::Location::BOUNDARY) {
-        return false;
-    }
-
-    return containsPointOnCircle(q);
+    return CircularArcs::isOnArc(p0(), p1(), p2(), q);
 }
 
 CoordinateXY
